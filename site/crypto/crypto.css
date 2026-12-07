@@ -216,7 +216,7 @@
 .cr-legend i.l-st { border-top: 2px solid var(--accent); }
 .cr-legend i.l-bh { border-top: 2px dashed var(--muted); }
 @media (max-width: 900px) {
-  .cr-evidence, .ht-grid { grid-template-columns: 1fr; }
+  .cr-evidence, .ht-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
   .ev-bar { grid-template-columns: minmax(0, 1fr) 70px; }
@@ -230,3 +230,7 @@
   .ev-table { font-size: 12.5px; }
   .ev-table td, .ev-table th { padding: 5px 4px; }
 }
+.ev-table th, .ev-table td { white-space: normal; position: static; }
+.ev-table .num { white-space: nowrap; }
+.ev-table tbody tr:hover td { background: none; }
+.ev-table tr.now td, .ev-table tr.now:hover td { background: var(--accent-soft); }

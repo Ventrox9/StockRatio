@@ -662,7 +662,7 @@ function historyTestHtml(c) {
     const b = c.bt;
     parts.push(`<div class="ht-bt">
       <p class="muted">Seit ${dateFmt(b.from)} (${NF[1].format(b.y)} Jahre):</p>
-      <table class="ev-table"><thead><tr><th></th><th class="num">pro Jahr</th><th class="num">größter Verlust</th></tr></thead><tbody>
+      <table class="ev-table"><thead><tr><th></th><th class="num">pro Jahr</th><th class="num">max. Verlust</th></tr></thead><tbody>
         <tr><td>Immer gehalten</td><td class="num">${pct(b.bhC, 0)}</td><td class="num">${pct(b.bhDD, 0)}</td></tr>
         <tr><td>Nur über der 200-Tage-Linie<small>${winPct(b.inM)} der Zeit investiert · ${b.tr} Käufe/Verkäufe</small></td><td class="num">${pct(b.stC, 0)}</td><td class="num">${pct(b.stDD, 0)}</td></tr>
       </tbody></table>
