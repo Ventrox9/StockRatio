@@ -131,6 +131,25 @@ const TRENDS = {
   weak: ['Schwächephase', 't-weak', '↘'],
   down: ['Abwärtstrend', 't-down', '↘'],
 };
+// Krypto-Score: 70 % short-term momentum rank + 30 % trend – the combination tested in rank_test()
+// (stockratio/crypto_analysis.py, same formula as SCORE_TREND in crypto.py)
+const TREND_POINTS = { up: 1, recovery: 0.7, weak: 0.3, down: 0 };
+const SCORE_TREND = 0.3;
+const cryptoScore = (c) => (isNum(c.mom) && c.trendL && !c.flag
+  ? Math.round((1 - SCORE_TREND) * c.mom + SCORE_TREND * 100 * TREND_POINTS[c.trendL]) : null);
+const SCORE_LABELS = [[75, 'Kaufkandidat', 'strong'], [60, 'Positiv', 'pos'], [40, 'Neutral', 'neu'], [25, 'Negativ', 'neg'], [0, 'Meiden', 'avoid']];
+const scoreLabel = (v) => SCORE_LABELS.find(([min]) => v >= min) || SCORE_LABELS[SCORE_LABELS.length - 1];
+function scorePill(v, withLabel = false) {
+  if (!isNum(v)) return NA;
+  const [, label, cls] = scoreLabel(v);
+  return `<span class="cs cs-${cls}" title="Krypto-Score ${v} – ${label}">${v}${withLabel ? ` <small>${label}</small>` : ''}</span>`;
+}
+function scoreRing(v) {
+  if (!isNum(v)) return '';
+  const [, label, cls] = scoreLabel(v);
+  return `<div class="cr-ring" title="Krypto-Score: ${label}"><div class="ring" style="--p:${v};--c:var(--s-${cls})"><b>${v}</b></div><small class="cs-txt cs-${cls}">${label}</small></div>`;
+}
+
 function derive(c) {
   c.rsiL = rsiNow(c);
   c.trendL = trendOf(c) || c.trend || null;
@@ -138,6 +157,7 @@ function derive(c) {
   c.dMa50 = isNum(c.px) && isNum(c.ma50) ? c.px / c.ma50 - 1 : null;
   const ath = Math.max(c.ath || 0, c.px || 0);
   c.dAth = isNum(c.px) && ath ? c.px / ath - 1 : null;
+  c.score = cryptoScore(c);
 }
 const trendBadge = (t, short = false) => {
   if (!t || !TRENDS[t]) return `<span class="trend t-na">${short ? '–' : 'Trend unbekannt'}</span>`;
@@ -210,6 +230,7 @@ async function init() {
     S.core = data.core || S.core;
     S.altSeason = data.altSeason;
     S.altN = data.altN;
+    S.market = data.market || {};
   }
   if (markets.status === 'fulfilled' && Array.isArray(markets.value)) {
     mergeMarkets(markets.value, !data);
@@ -256,6 +277,7 @@ function applyMetrics(data) {
   S.metaT = data.t;
   S.altSeason = data.altSeason;
   S.altN = data.altN;
+  S.market = data.market || {};
   S.coins.forEach(derive);
   renderAll();
 }
@@ -506,6 +528,14 @@ function renderMarket() {
     tiles.push(`<div class="cr-tile"><small>Altcoin-Saison-Index</small><b>${v} <em>${lab}</em></b>
       <span class="muted">${Math.round((v / 100) * (S.altN || 50))} von ${S.altN || 50} großen Coins schlagen BTC (90 T)</span></div>`);
   }
+  const cyc = (S.market || {}).btc, btcC = S.byId.bitcoin;
+  if (btcC && isNum(btcC.px) && isNum(btcC.ma200)) {
+    const may = btcC.px / btcC.ma200;
+    const d200w = cyc && isNum(cyc.ma200w) ? btcC.px / cyc.ma200w - 1 : null;
+    const pLab = btcC.may ? (btcC.may.p < 0.5 ? `günstiger als an ${winPct(1 - btcC.may.p)} der Tage` : `teurer als an ${winPct(btcC.may.p)} der Tage`) : '';
+    tiles.push(`<div class="cr-tile"><small>Bitcoin-Zyklus · Mayer-Multiple</small><b>${NF[2].format(may)} <em>${may < 0.8 ? 'tief' : may > 2.4 ? 'überhitzt' : 'normal'}</em></b>
+      <span class="muted">${pLab}${d200w != null ? ` · 200-Wochen-Linie ${pct(d200w, 0, true, false)}` : ''}${cyc && isNum(cyc.pi) ? ` · Pi-Cycle ${cyc.pi >= 1 ? '⚠ Top-Signal' : 'kein Top-Signal'}` : ''}</span></div>`);
+  }
   const b = breadth();
   if (b) {
     const lab = b.share >= 0.6 ? 'breiter Aufwärtstrend' : b.share <= 0.3 ? 'breiter Abwärtstrend' : 'gemischt';
@@ -513,6 +543,151 @@ function renderMarket() {
       <span class="muted">der Top ${b.n} über der 200-Tage-Linie</span></div>`);
   }
   box.innerHTML = tiles.join('');
+}
+
+/* ---------------------------------------------------------------- evidence: what worked in the past */
+
+const yearOf = (iso) => (iso ? iso.slice(0, 4) : '–');
+const SIG_NAMES = {
+  rsi: ['RSI fällt unter 30', '„überverkauft“'],
+  ma: ['Kurs steigt über die 200-Tage-Linie', 'Trendwende'],
+  gc: ['Golden Cross', '50- über 200-Tage-Linie'],
+  may: ['Mayer-Multiple unter 0,8', 'Kurs 20 % unter der 200-Tage-Linie'],
+};
+const winPct = (v) => (isNum(v) ? `${NF[0].format(v * 100)} %` : '–');
+function verdict(win, base) {
+  if (!isNum(win) || !isNum(base)) return ['', ''];
+  if (win >= base + 0.03) return ['besser als ein beliebiger Tag', 'up'];
+  if (win <= base - 0.03) return ['schlechter als ein beliebiger Tag', 'down'];
+  return ['kein Vorteil', 'muted'];
+}
+function cumBars(r) {
+  const rows = [['Höchster Score (stärkste 20 %)', r.cumStrong, 'strong'], ['Alle Coins', r.cumAvg, 'avg'], ['Niedrigster Score (schwächste 20 %)', r.cumWeak, 'weak']];
+  const max = Math.max(...rows.map((x) => Math.abs(x[1] || 0)), 0.01);
+  return `<div class="ev-bars">${rows.map(([label, v, cls]) => `<div class="ev-bar ${cls}">
+      <span>${label}</span><i style="--w:${Math.max(2, (Math.abs(v || 0) / max) * 100)}%" class="${v >= 0 ? 'pos' : 'neg'}"></i><b>${pct(v, 0)}</b></div>`).join('')}</div>`;
+}
+
+function renderEvidence() {
+  const box = $('#evidence');
+  if (!box) return;
+  const ev = (S.market || {}).evidence;
+  if (!ev) {
+    box.innerHTML = `<p class="muted cr-ev-wait">Die Auswertung entsteht beim nächsten Lauf des Workflows „Krypto-Kennzahlen aktualisieren“ (alle 2 Stunden).</p>`;
+    return;
+  }
+  const cards = [];
+  const rk = ev.rank || {};
+  const sc = rk.score23 || rk.score;
+  if (sc) {
+    const full = rk.score;
+    cards.push(`<article class="ev-card ev-main"><h3><span class="ev-ok">✓ bewährt</span> Krypto-Score: Momentum + Trend</h3>
+      <p>Jede Woche alle Coins nach Score sortiert und eine Woche gehalten: Die 20 % mit dem höchsten Score lagen in
+        <b>${winPct(sc.won)} der Wochen</b> vor den 20 % mit dem niedrigsten. Ergebnis seit ${sc.from.slice(0, 4)}:</p>
+      ${cumBars(sc)}
+      ${full && full !== sc ? `<p class="muted">Seit ${yearOf(full.from)}: höchster Score ${pct(full.cumStrong, 0)}, alle Coins ${pct(full.cumAvg, 0)}, niedrigster ${pct(full.cumWeak, 0)} – in ${winPct(full.won)} der Wochen vorn.</p>` : ''}
+      <p class="muted ev-note">Ohne Gebühren; Coins, die heute nicht mehr unter den Top 250 sind, fehlen – die absoluten Zahlen sind deshalb zu hoch, aussagekräftig ist der Abstand zwischen stark und schwach.</p></article>`);
+  }
+  if (ev.bt) {
+    const b = ev.bt;
+    cards.push(`<article class="ev-card"><h3><span class="ev-ok">✓ bewährt</span> Trendfolge mit der 200-Tage-Linie</h3>
+      <p>Nur investiert, solange der Kurs über seiner 200-Tage-Linie liegt, sonst in US-Dollar – getestet an ${b.n} Coins:</p>
+      <div class="ev-nums">
+        <div><b>${b.lessDD} von ${b.n}</b><small>mit kleinerem größten Verlust</small></div>
+        <div><b>${b.better} von ${b.n}</b><small>mit mehr Rendite</small></div>
+      </div>
+      <p class="muted">Typischer größter Verlust ${pct(b.stDD, 0, false, false)} statt ${pct(b.bhDD, 0, false, false)} beim reinen Halten.
+        Schützt vor den ganz großen Einbrüchen – Zickzack-Phasen kosten dafür Rendite.</p></article>`);
+  }
+  const sig = ev.sig || {};
+  const base90 = sig.all && sig.all['90'], base365 = sig.all && sig.all['365'];
+  if (base90) {
+    let better = 0, total = 0;
+    const rows = Object.entries(SIG_NAMES).filter(([k]) => sig[k] && sig[k]['90']).map(([k, [name, sub]]) => {
+      const s90 = sig[k]['90'], s365 = sig[k]['365'];
+      const [txt, cls] = verdict(s90[2], base90[2]);
+      total += 1;
+      if (cls === 'up') better += 1;
+      return `<tr><td>${name}<small>${sub} · ${NF[0].format(s90[0])}×</small></td><td class="num">${winPct(s90[2])}</td>
+        <td class="num">${s365 ? winPct(s365[2]) : '–'}</td><td class="${cls}">${txt}</td></tr>`;
+    }).join('');
+    const head = better === 0 ? '<span class="ev-no">✗ nicht bewährt</span>' : better < total / 2 ? '<span class="ev-mid">≈ gemischt</span>' : '<span class="ev-ok">✓ bewährt</span>';
+    cards.push(`<article class="ev-card"><h3>${head} Klassische Kaufsignale</h3>
+      <p>Wie oft lag ein Coin nach dem Signal im Plus? Alle Signale aller Coins zusammen:</p>
+      <table class="ev-table"><thead><tr><th>Signal</th><th class="num">nach 90 T</th><th class="num">nach 1 J</th><th></th></tr></thead>
+      <tbody>${rows}<tr class="base"><td>Zum Vergleich: beliebiger Tag</td><td class="num">${winPct(base90[2])}</td><td class="num">${base365 ? winPct(base365[2]) : '–'}</td><td></td></tr></tbody></table>
+      <p class="muted">${better < total / 2 ? 'Höchstens kleine Vorteile – bei den meisten Coins fallen gefallene Kurse oft weiter, ein tiefer Kurs allein ist kein Kaufgrund.' : 'Diese Signale lagen häufiger im Plus als ein beliebiger Tag.'}</p></article>`);
+  }
+  const fng = (S.market || {}).fng;
+  if (fng && fng.zones) {
+    const z = fng.zones, cur = S.fng && S.fng[0] ? S.fng[0].v : null;
+    const zoneOf = (v) => (v < 25 ? 'xfear' : v < 47 ? 'fear' : v < 55 ? 'neutral' : v < 76 ? 'greed' : 'xgreed');
+    const names = { xfear: 'Extreme Angst', fear: 'Angst', neutral: 'Neutral', greed: 'Gier', xgreed: 'Extreme Gier' };
+    const rows = Object.keys(names).filter((k) => z[k] && z[k]['90']).map((k) => `<tr class="${cur != null && zoneOf(cur) === k ? 'now' : ''}">
+      <td>${names[k]}${cur != null && zoneOf(cur) === k ? ' <small>← heute</small>' : ''}</td>
+      <td class="num">${winPct(z[k]['90'][3])}</td><td class="num">${pct(z[k]['90'][2], 0)}</td>
+      <td class="num">${z[k]['180'] ? winPct(z[k]['180'][3]) : '–'}</td></tr>`).join('');
+    const all = z.all || {};
+    cards.push(`<article class="ev-card"><h3>Fear &amp; Greed: Was folgte für Bitcoin?</h3>
+      <p>Bitcoin nach jeder Stimmungslage seit ${yearOf(fng.from)} (Anteil im Plus, Median):</p>
+      <table class="ev-table"><thead><tr><th>Stimmung</th><th class="num">im Plus 90 T</th><th class="num">Median 90 T</th><th class="num">im Plus 180 T</th></tr></thead>
+      <tbody>${rows}${all['90'] ? `<tr class="base"><td>Alle Tage</td><td class="num">${winPct(all['90'][3])}</td><td class="num">${pct(all['90'][2], 0)}</td><td class="num">${all['180'] ? winPct(all['180'][3]) : '–'}</td></tr>` : ''}</tbody></table>
+      <p class="muted">${fngNote(z)}</p></article>`);
+  }
+  box.innerHTML = cards.join('');
+}
+
+function fngNote(z) {
+  const xf = z.xfear && z.xfear['90'], all = z.all && z.all['90'];
+  if (!xf || !all) return '';
+  if (xf[3] < all[3] - 0.03) return '„Kaufen bei extremer Angst“ war bei Bitcoin kein verlässlicher Vorteil – extreme Angst tritt meist mitten in Abwärtstrends auf.';
+  if (xf[3] > all[3] + 0.03) return 'Nach extremer Angst lag Bitcoin häufiger im Plus als an einem beliebigen Tag.';
+  return 'Nach extremer Angst lag Bitcoin kaum häufiger im Plus als an einem beliebigen Tag.';
+}
+
+function equityChart(eq) {
+  if (!eq || !eq.bh || eq.bh.length < 2) return '';
+  const W = 320, H = 90, all = eq.bh.concat(eq.st).filter((v) => v > 0);
+  const lo = Math.log(Math.min(...all)), hi = Math.log(Math.max(...all)), span = hi - lo || 1;
+  const line = (arr) => arr.map((v, i) => `${i ? 'L' : 'M'}${((i / (arr.length - 1)) * W).toFixed(1)},${(H - 4 - ((Math.log(Math.max(v, 1e-9)) - lo) / span) * (H - 8)).toFixed(1)}`).join('');
+  return `<svg class="ev-eq" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <path d="${line(eq.bh)}" class="eq-bh"/><path d="${line(eq.st)}" class="eq-st"/></svg>
+    <div class="cr-legend"><span><i class="l-st"></i>nur über der 200-Tage-Linie</span><span><i class="l-bh"></i>immer gehalten</span><span class="muted">logarithmisch</span></div>`;
+}
+
+function historyTestHtml(c) {
+  if (c.flag || (!c.bt && !c.sig && !c.may)) return '';
+  const parts = [];
+  if (c.bt) {
+    const b = c.bt;
+    parts.push(`<div class="ht-bt">
+      <p class="muted">Seit ${dateFmt(b.from)} (${NF[1].format(b.y)} Jahre):</p>
+      <table class="ev-table"><thead><tr><th></th><th class="num">pro Jahr</th><th class="num">größter Verlust</th></tr></thead><tbody>
+        <tr><td>Immer gehalten</td><td class="num">${pct(b.bhC, 0)}</td><td class="num">${pct(b.bhDD, 0)}</td></tr>
+        <tr><td>Nur über der 200-Tage-Linie<small>${winPct(b.inM)} der Zeit investiert · ${b.tr} Käufe/Verkäufe</small></td><td class="num">${pct(b.stC, 0)}</td><td class="num">${pct(b.stDD, 0)}</td></tr>
+      </tbody></table>
+      ${equityChart(b.eq)}
+      <p class="ht-now">Nach dieser Regel heute: <b>${b.now ? 'investiert' : 'nicht investiert'}</b>${isNum(c.dMa200) ? ` (Kurs ${NF[0].format(Math.abs(c.dMa200) * 100)} % ${c.dMa200 >= 0 ? 'über' : 'unter'} der Linie)` : ''}.</p>
+    </div>`);
+  }
+  if (c.sig && c.sig.all && c.sig.all['90']) {
+    const base = c.sig.all;
+    const rows = Object.entries(SIG_NAMES).filter(([k]) => c.sig[k] && c.sig[k].n).map(([k, [name]]) => {
+      const x = c.sig[k], s90 = x['90'];
+      return `<tr><td>${name}<small>${x.n}× · zuletzt ${x.last ? dateFmt(x.last) : '–'}</small></td>
+        <td class="num">${s90 ? winPct(s90[3]) : '–'}</td><td class="num">${s90 ? pct(s90[2], 0) : '–'}</td></tr>`;
+    }).join('');
+    parts.push(`<div><p class="muted">Signale bei ${esc(c.n)} – was folgte nach 90 Tagen?</p>
+      <table class="ev-table"><thead><tr><th>Signal</th><th class="num">im Plus</th><th class="num">Median</th></tr></thead>
+      <tbody>${rows}<tr class="base"><td>Beliebiger Tag</td><td class="num">${winPct(base['90'][3])}</td><td class="num">${pct(base['90'][2], 0)}</td></tr></tbody></table></div>`);
+  }
+  if (c.may && isNum(c.ma200) && isNum(c.px)) {
+    const v = c.px / c.ma200;
+    parts.push(`<p class="ht-may">Mayer-Multiple (Kurs ÷ 200-Tage-Linie) <b>${NF[2].format(v)}</b> – ${c.may.p < 0.5
+      ? `niedriger als an ${winPct(1 - c.may.p)} aller Tage seit ${yearOf(c.since)}`
+      : `höher als an ${winPct(c.may.p)} aller Tage seit ${yearOf(c.since)}`} (Spanne ${NF[2].format(c.may.lo)} bis ${NF[2].format(c.may.hi)}).</p>`);
+  }
+  return `<section class="card full ht"><h3>Test an der eigenen Kurshistorie</h3><div class="ht-grid">${parts.join('')}</div></section>`;
 }
 
 /* ---------------------------------------------------------------- rendering: core coins */
@@ -529,6 +704,7 @@ function coreCard(c) {
     <div class="cr-card-head">
       ${logo(c, 'lg')}
       <div class="cr-card-name"><b>${esc(c.n)}</b><span class="muted">${esc(c.sym)}${c.rank ? ` · #${c.rank}` : ''}</span></div>
+      ${scoreRing(c.score)}
       ${favBtn(c, fav)}
     </div>
     <div class="cr-card-px"><b>${money(c.px)}</b> ${pctP(c.c24, 2)} <span class="muted">24 h</span></div>
@@ -581,6 +757,7 @@ const favBtn = (c, on) => `<button class="cr-fav" type="button" data-fav="${esc(
 const CHIPS = [
   ['all', 'Alle', () => true],
   ['fav', '★ Favoriten', (c) => FAVS.has(c.id)],
+  ['buy', 'Kaufkandidaten (Score ≥ 75)', (c) => isNum(c.score) && c.score >= 75],
   ['up', 'Aufwärtstrend', (c) => c.trendL === 'up' || c.trendL === 'recovery'],
   ['oversold', 'Überverkauft (RSI < 30)', (c) => isNum(c.rsiL) && c.rsiL < 30],
   ['overbought', 'Überkauft (RSI > 70)', (c) => isNum(c.rsiL) && c.rsiL > 70],
@@ -591,6 +768,7 @@ const CHIPS = [
 ];
 const SORTS = [
   ['mcap', 'Marktkapitalisierung', (c) => c.mcap, -1],
+  ['score', 'Krypto-Score', (c) => c.score, -1],
   ['mom', 'Momentum-Rang', (c) => c.mom, -1],
   ['c24', '24 h', (c) => c.c24, -1],
   ['c7', '7 Tage', (c) => c.c7, -1],
@@ -634,18 +812,19 @@ function rowHtml(c) {
     <span class="c-1y num">${pctP(c.c1y, 0)}</span>
     <span class="c-spark">${miniLine(sparkWithLive(c), 100, 28)}</span>
     <span class="c-trend">${trendBadge(c.trendL, true)}</span>
+    <span class="c-score num">${scorePill(c.score)}</span>
     <span class="c-rsi num">${rsiBadge(c.rsiL)}</span>
     <span class="c-mom num">${momBadge(c.mom)}</span>
     <span class="c-ath num">${pct(c.dAth, 0)}</span>
     <span class="c-mcap num">${big(c.mcap)}</span>
     <span class="c-fav">${favBtn(c, fav)}</span>
-    <span class="c-mob">${trendBadge(c.trendL, true)}<span>RSI ${rsiBadge(c.rsiL)}</span><span>7 T ${pctP(c.c7)}</span><span>Mom. ${momBadge(c.mom)}</span></span>
+    <span class="c-mob"><span>Score ${scorePill(c.score, true)}</span>${trendBadge(c.trendL, true)}<span>RSI ${rsiBadge(c.rsiL)}</span><span>7 T ${pctP(c.c7)}</span><span>Mom. ${momBadge(c.mom)}</span></span>
   </div>`;
 }
 const LIST_HEAD = `<div class="cr-row cr-head" aria-hidden="true">
   <span class="c-rank">#</span><span class="c-name">Coin</span><span class="c-px num">Kurs</span><span class="c-24 num">24 h</span>
   <span class="c-7 num">7 T</span><span class="c-30 num">30 T</span><span class="c-1y num">1 J</span><span class="c-spark">7 Tage</span>
-  <span class="c-trend">Trend</span><span class="c-rsi num" title="RSI 14 Tage">RSI</span><span class="c-mom num" title="Momentum-Rang 0–100">Mom.</span>
+  <span class="c-trend">Trend</span><span class="c-score num" title="Krypto-Score 0–100">Score</span><span class="c-rsi num" title="RSI 14 Tage">RSI</span><span class="c-mom num" title="Momentum-Rang 0–100">Mom.</span>
   <span class="c-ath num">vom ATH</span><span class="c-mcap num">Marktkap.</span><span class="c-fav"></span></div>`;
 
 function renderChips(base) {
@@ -681,6 +860,7 @@ function doRender(live) {
   renderMeta();
   renderMarket();
   renderCore();
+  renderEvidence();
   // keep the list stable while the user hovers/focuses it
   if (!live || !document.querySelector('.cr-list:hover')) renderList();
   if ($('#detail').open && DETAIL.id) renderDetailLive();
@@ -710,9 +890,22 @@ function reasons(c) {
     if (c.rsiL < 30) out.push([t === 'down' ? 0 : 1, `RSI ${NF[0].format(c.rsiL)}: überverkauft – Gegenbewegungen sind häufig${t === 'down' ? ', im Abwärtstrend aber kein verlässliches Kaufsignal' : ''}.`]);
     else if (c.rsiL > 70) out.push([-1, `RSI ${NF[0].format(c.rsiL)}: überkauft – nach starkem Anstieg sind Rücksetzer wahrscheinlicher.`]);
   }
+  if (isNum(c.score)) {
+    const [, label] = scoreLabel(c.score);
+    out.unshift([c.score >= 60 ? 1 : c.score < 40 ? -1 : 0, `Krypto-Score ${c.score} (${label}) aus kurzfristigem Momentum und Trend – die Kombination, die sich im Test über alle Coins bewährt hat. Wöchentlich neu prüfen.`]);
+  }
   if (isNum(c.mom)) {
-    if (c.mom >= 70) out.push([1, `Momentum-Rang ${c.mom}: entwickelt sich besser als ${c.mom} % der Coins.`]);
-    else if (c.mom <= 30) out.push([-1, `Momentum-Rang ${c.mom}: schwächer als ${100 - c.mom} % der Coins.`]);
+    if (c.mom >= 70) out.push([1, `Momentum-Rang ${c.mom}: in den letzten 2–4 Wochen stärker als ${c.mom} % der Coins – solche Coins lagen auch in der Folgewoche häufiger vorn.`]);
+    else if (c.mom <= 30) out.push([-1, `Momentum-Rang ${c.mom}: in den letzten 2–4 Wochen schwächer als ${100 - c.mom} % der Coins.`]);
+  }
+  const btc = S.byId.bitcoin;
+  if (btc && btc.trendL === 'down' && c.id !== 'bitcoin' && !c.flag) {
+    out.push([-1, 'Gegenwind: Bitcoin ist im Abwärtstrend – in solchen Phasen fallen meist auch die meisten anderen Coins.']);
+  }
+  if (c.bt && !c.flag) {
+    const b = c.bt;
+    const helped = b.stDD > b.bhDD;
+    out.push([0, `Test seit ${yearOf(b.from)}: Nur über der 200-Tage-Linie investiert ${helped ? 'wäre der größte Verlust' : 'hätte den größten Verlust nicht verringert'} (${pct(b.stDD, 0, false, false)} statt ${pct(b.bhDD, 0, false, false)}), Rendite ${pct(b.stC, 0, true, false)} statt ${pct(b.bhC, 0, true, false)} pro Jahr.`]);
   }
   if (isNum(c.rb90) && c.id !== 'bitcoin') {
     if (c.rb90 > 0.1) out.push([1, `Schlägt Bitcoin in 90 Tagen um ${pct(c.rb90, 0, false, false)}.`]);
@@ -832,7 +1025,7 @@ function renderDetailLive() {
   ].join('');
   // stats only re-render when not interacting with them
   const grid = $('#dGrid');
-  if (!grid.matches(':hover')) grid.innerHTML = reasonsHtml(c) + detailStatsHtml(c);
+  if (!grid.matches(':hover')) grid.innerHTML = reasonsHtml(c) + historyTestHtml(c) + detailStatsHtml(c);
   if (CHART.id === c.id && !CHART.hover) renderChart();
 }
 

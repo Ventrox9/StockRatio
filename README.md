@@ -93,9 +93,23 @@ Kursentwicklung seitdem verfolgt. Drei Signal-Arten (umschaltbar):
   200-Tage-Linie und zum Allzeithoch, Momentum-Rang.
 - **Alle Coins (Top 250):** Suche, Schnellfilter (Favoriten, Aufwärtstrend, überverkauft/überkauft, stärker als BTC,
   Top-Momentum, nahe Allzeithoch), Sortierung, Favoriten ★. Stablecoins und Wrapped-Token sind ausgeblendet (zuschaltbar).
+- **Krypto-Score 0–100** (Kaufkandidat · Positiv · Neutral · Negativ · Meiden) = 70 % kurzfristiger Momentum-Rang
+  (Entwicklung über 14/21/30 Tage im Vergleich zu allen Coins) + 30 % Trend (200-Tage-Linie). Genau diese Kombination wird
+  bei jedem Lauf an der Kurshistorie aller Coins mit Binance-Daten getestet.
+- **„Was hat sich bewährt?“** – Auswertungen statt Meinungen, jeweils neu berechnet:
+  - *Score-Test:* jede Woche alle Coins nach Score sortiert – stärkste 20 % gegen schwächste 20 % (seit 2019/2023).
+  - *Trendfolge:* nur investiert über der 200-Tage-Linie gegen „immer halten“ – je Coin seit Handelsbeginn auf Binance (ab 2017).
+  - *Klassische Kaufsignale* (RSI unter 30, Kurs über 200-Tage-Linie, Golden Cross, Mayer-Multiple unter 0,8): wie oft
+    lag ein Coin 90 Tage / 1 Jahr später im Plus – im Vergleich zu einem beliebigen Tag.
+  - *Fear & Greed:* Bitcoins Entwicklung nach jeder Stimmungslage seit 2018.
+  - Ehrlich gekennzeichnet: ohne Gebühren und nur mit Coins, die heute noch unter den Top 250 sind – die absoluten Zahlen
+    sind deshalb zu hoch, aussagekräftig ist der Abstand.
+- **Bitcoin-Zyklus:** Mayer-Multiple (Kurs ÷ 200-Tage-Linie, mit Einordnung in die Geschichte), Abstand zur
+  200-Wochen-Linie, Pi-Cycle-Top-Signal.
 - **Detailansicht:** Chart (1 T · 7 T · 1 M · 3 M · 1 J · Max) mit 50- und 200-Tage-Linie, Fadenkreuz, regelbasierte
   **Einordnung** (Trend, RSI, Momentum, Stärke gegenüber Bitcoin, Allzeithoch, Schwankung, noch nicht freigegebene Coins,
-  Handelsvolumen), Kursentwicklung, Technik- und Marktdaten. Preise in **$ oder €** (Knopf oben).
+  Handelsvolumen), **Test an der eigenen Kurshistorie** (Trendfolge gegen Halten mit Verlaufskurve, was nach den
+  Kaufsignalen bei genau diesem Coin passierte, Mayer-Multiple), Kursentwicklung, Technik- und Marktdaten. Preise in **$ oder €** (Knopf oben).
 - **Daten:** Kurse live im Browser von **Binance** (alle 15 s) und **CoinGecko** (alle 2 Min.), Stimmung von alternative.me.
   Trend, RSI, Volatilität, Momentum und Altcoin-Saison berechnet `stockratio/crypto.py` alle 2 Stunden (Workflow
   „Krypto-Kennzahlen aktualisieren“) aus bis zu 1.000 Tageskursen und legt sie im Branch **`crypto-data`** ab; die Seite
@@ -219,6 +233,7 @@ stockratio/
   live.py       Kurse, Charts und Wechselkurse (Branch live-data)
   signals.py    Signal-Verlauf und Tagesarchiv (Branch signals)
   crypto.py     CryptoRatio-Kennzahlen (Branch crypto-data)
+  crypto_analysis.py  Backtests und Signal-Statistiken für CryptoRatio
 data/
   universe.csv  Aktuelle Aktienliste (Fallback, falls eine Quelle ausfällt)
   isin_map.json Cache ISIN -> Yahoo-Ticker
