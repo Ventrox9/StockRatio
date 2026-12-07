@@ -56,12 +56,15 @@ const saveUi = () => store.set(UI_KEY, { chip: UI.chip, sort: UI.sort, showAll: 
 let FAVS = new Set(store.get(FAV_KEY, ['bitcoin', 'ethereum', 'solana', 'ripple']));
 const saveFavs = () => store.set(FAV_KEY, [...FAVS]);
 
+const EUR_KEY = 'cryptoratio.eur';
 const S = {
   coins: [], byId: {}, core: ['bitcoin', 'ethereum', 'solana', 'ripple'],
   metaT: null, altSeason: null, altN: null,
-  global: null, fng: null, eur: null, // EUR per USD
+  global: null, fng: null, eur: null, // EUR per USD (last known rate from localStorage until a fresh one arrives)
   liveT: null, bnT: null, cgT: null, error: null,
 };
+
+{ const e = store.get(EUR_KEY, null); if (e && e.v > 0.3 && e.v < 3) S.eur = e.v; }
 
 /* ---------------------------------------------------------------- formatting */
 
@@ -252,6 +255,8 @@ async function init() {
   });
   await discoverPairs();
   refreshBinance();
+  loadEur().then((ok) => { if (ok && UI.cur === 'EUR') doRender(false); });
+  setInterval(() => { if (!document.hidden) loadEur(); }, 3600000);
   if (!S.metaT) localMetrics(S.core.map((id) => S.byId[id]).filter(Boolean));
   loadGlobal();
   loadFng();
@@ -400,6 +405,32 @@ async function discoverPairs() {
   } catch { /* CoinGecko prices only */ }
 }
 
+// EUR per USD – Binance EUR/USDT, else the ECB rate (frankfurter.dev), else CoinGecko's tether price.
+// Independent of the big Binance price request, so the € view also works when that one fails.
+let eurLoading = null;
+function setEur(v) {
+  if (!(v > 0.3 && v < 3)) return false;
+  S.eur = v;
+  store.set(EUR_KEY, { v, t: Date.now() });
+  updateCurBtn();
+  return true;
+}
+function loadEur() {
+  if (eurLoading) return eurLoading;
+  eurLoading = (async () => {
+    const sources = [
+      async () => 1 / +(await getJson(`${BN}/ticker/price?symbol=EURUSDT`, 8000)).price,
+      async () => +(await getJson('https://api.frankfurter.dev/v1/latest?from=USD&to=EUR', 8000)).rates.EUR,
+      async () => +(await getJson(`${CG}/simple/price?ids=tether&vs_currencies=eur`, 8000)).tether.eur,
+    ];
+    for (const src of sources) {
+      try { if (setEur(await src())) return true; } catch { /* next source */ }
+    }
+    return false;
+  })().finally(() => { eurLoading = null; });
+  return eurLoading;
+}
+
 async function refreshBinance() {
   const coins = S.coins.filter(pairOf);
   if (!coins.length) return;
@@ -407,15 +438,13 @@ async function refreshBinance() {
   try {
     const parts = [];
     for (let i = 0; i < pairs.length; i += 100) parts.push(pairs.slice(i, i + 100));
-    const res = await Promise.all(parts.map((p) =>
+    // one failing batch (e.g. a pair Binance no longer lists) must not stop the others
+    const res = await Promise.allSettled(parts.map((p) =>
       getJson(`${BN}/ticker/24hr?type=MINI&symbols=${encodeURIComponent(JSON.stringify(p))}`, 10000)));
     const tick = {};
-    res.flat().forEach((t) => { tick[t.symbol] = t; });
-    if (tick.EURUSDT && +tick.EURUSDT.lastPrice > 0) {
-      const first = !isNum(S.eur);
-      S.eur = 1 / +tick.EURUSDT.lastPrice;
-      if (first) updateCurBtn();
-    }
+    res.filter((r) => r.status === 'fulfilled' && Array.isArray(r.value)).forEach((r) => r.value.forEach((t) => { tick[t.symbol] = t; }));
+    if (!Object.keys(tick).length) throw new Error('Binance nicht erreichbar');
+    if (tick.EURUSDT && +tick.EURUSDT.lastPrice > 0) setEur(1 / +tick.EURUSDT.lastPrice);
     for (const c of coins) {
       const t = tick[pairOf(c)];
       if (!t) continue;
@@ -1661,9 +1690,11 @@ function bindTheme() {
 
 function updateCurBtn() {
   const b = $('#curToggle');
-  b.textContent = UI.cur === 'EUR' ? '€' : '$';
-  b.title = UI.cur === 'EUR' ? 'Preise in Euro – auf US-Dollar umschalten' : 'Preise in US-Dollar – auf Euro umschalten';
-  b.disabled = !isNum(S.eur) && UI.cur !== 'EUR';
+  const eur = UI.cur === 'EUR';
+  b.innerHTML = `<span class="${eur ? '' : 'on'}">$</span><span class="${eur ? 'on' : ''}">€</span>`;
+  b.setAttribute('aria-pressed', String(eur));
+  b.title = eur ? (isNum(S.eur) ? `Preise in Euro (1 $ = ${NF[4].format(S.eur)} €) – auf US-Dollar umschalten` : 'Euro-Kurs wird geladen …')
+    : 'Preise in US-Dollar – auf Euro umschalten';
 }
 
 function toggleFav(id) {
@@ -1708,11 +1739,15 @@ function bindUi() {
     if (d.id === 'gp' && d.open) renderGp();
   }, true);
   bindSignals();
-  $('#curToggle').addEventListener('click', () => {
+  $('#curToggle').addEventListener('click', async () => {
     UI.cur = UI.cur === 'EUR' ? 'USD' : 'EUR';
     saveUi();
     updateCurBtn();
     doRender(false);
+    if (UI.cur === 'EUR' && !isNum(S.eur)) { // no rate yet: fetch it now
+      if (await loadEur()) doRender(false);
+      else { UI.cur = 'USD'; saveUi(); updateCurBtn(); doRender(false); alert('Der Euro-Kurs ist gerade nicht abrufbar – bitte später noch einmal versuchen.'); }
+    }
   });
 
   document.addEventListener('click', (e) => {
