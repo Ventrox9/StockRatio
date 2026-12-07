@@ -1,6 +1,6 @@
 from datetime import date
 
-from stockratio.signals import (backfill, is_signal, months_ago, past_consensus, run,
+from stockratio.signals import (backfill, is_signal, months_ago, past_consensus, run, snapshot,
                                 update_episodes, update_prices)
 
 STRONG = {"s": "AAA", "n": "A", "px": 100.0, "score": 96, "rec": 1.4, "nA": 10, "sVal": 60}
@@ -68,3 +68,10 @@ def test_first_run_sets_start_and_backfills():
 
 def test_months_ago_clamps_day():
     assert months_ago(date(2026, 5, 31), 3) == date(2026, 2, 28)
+
+
+def test_snapshot_keeps_stocks_without_etfs_and_stale():
+    snap = snapshot([STRONG, {**WEAK, "s": "BBB", "stale": "x"}, {"s": "ETF", "type": "ETF"}], date(2026, 12, 7))
+    assert snap["day"] == "2026-12-07" and len(snap["rows"]) == 1
+    row = dict(zip(snap["columns"], snap["rows"][0]))
+    assert row["s"] == "AAA" and row["score"] == 96 and row["px"] == 100.0

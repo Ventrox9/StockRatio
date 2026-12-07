@@ -565,13 +565,15 @@ function cardHtml(s, extra = '') {
   const [keyFields, moreFields] = [view[4], view[5]];
   const iso = countryIso(s.cty);
   const stale = s.stale ? ' <span class="stale" title="Daten nicht aktuell">⚠</span>' : '';
+  const er = earningsInfo(s);
+  const earnBadge = er && er.days <= 7 ? ` <span class="earn-badge" title="Quartalszahlen am ${er.date}${er.est ? ' (geschätzt)' : ''}">Zahlen ${er.txt}</span>` : '';
   const sub = s.type === 'ETF' ? 'ETF' : [iso, sectorDe(s.sec)].filter(Boolean).join(' · ');
   const fav = favs.has(s.s);
   return `<article class="scard" data-sym="${esc(s.s)}" tabindex="0">
     <div class="sc-top">
       ${logoHtml(s, 'lg')}
       <div class="sc-name"><span class="nm">${esc(s.n)}</span>
-        <span class="tk"><b class="sym">${esc(s.s)}</b> · ${esc(sub)}${stale}</span></div>
+        <span class="tk"><b class="sym">${esc(s.s)}</b> · ${esc(sub)}${stale}${earnBadge}</span></div>
       ${scoreRing(s)}
     </div>
     <div class="sc-px">
@@ -767,6 +769,7 @@ function openDetail(sym) {
     s.cty ? countryDe(s.cty) : null,
     ...(s.idx || []).map((i) => idxNames[i]),
     isNum(s.w) ? `MSCI-Gewicht ${NF[2].format(s.w)} %` : null,
+    (() => { const er = earningsInfo(s); return er ? `Quartalszahlen ${er.date}${er.est ? ' (geschätzt)' : ''} · ${er.txt}` : null; })(),
     ...activeSignals(s.s).map((e) => `Signal ${(SIG_KINDS.find((k) => k[0] === e.k) || [, e.k])[1]} seit ${e.bf ? 'ca. ' : ''}${shortDate(e.d0)}${e.p0 && isNum(s.px) ? ` (${pct(s.px / e.p0 - 1, 1, true)})` : ''}`),
   ].filter(Boolean).map((t) => `<span class="tag">${esc(t)}</span>`).join('');
 
@@ -971,6 +974,8 @@ async function loadLive({ rerender = true } = {}) {
   LIVE.t = data.t;
   LIVE.index = (data.q || {})['^GSPC'] || null;
   if (isNum(data.sp52)) { LIVE.sp52 = data.sp52; DATA.sp500_52w = data.sp52; }
+  // live exchange rates (USD per unit) – portfolio values in € follow the current rate
+  for (const [cur, rate] of Object.entries(data.fx || {})) if (isNum(rate) && rate > 0) DATA.fx[cur] = rate;
   if (!rerender) return;
   renderMeta();
   if (state.mode === 'portfolio') renderPortfolio();
@@ -1269,6 +1274,7 @@ const SIG_KINDS = [
   ['strongbuy', 'Starker Kauf', 'Analysten'],
   ['buy', 'Starkes Kaufsignal'],
 ];
+const SIG_MIN_DAYS = 10; // fewer distinct start days -> results reflect one market phase
 const SIG_HORIZONS = [['7', '1 Woche'], ['30', '1 Monat'], ['90', '3 Monaten'], ['180', '6 Monaten']];
 const SIG = Object.assign({ kind: 'strongbuy', status: 'all', sort: 'new' }, store.get(SIG_KEY, {}), { data: null, loading: null, shown: 30, error: null });
 const saveSig = () => store.set(SIG_KEY, { kind: SIG.kind, status: SIG.status, sort: SIG.sort });
@@ -1328,13 +1334,20 @@ function sigStatsHtml(rows) {
     const rs = done.map((r) => r.e.r[h]);
     const win = rs.filter((v) => v > 0).length / rs.length;
     const avg = rs.reduce((a, b) => a + b, 0) / rs.length;
+    const sorted = rs.slice().sort((a, b) => a - b);
+    const med = sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+    // signals that started on the same day share one market phase – they are not independent tries
+    const days = new Set(done.map((r) => r.e.d0)).size;
+    const weak = days < SIG_MIN_DAYS;
     const ex = done.filter((r) => isNum(r.e.rs[h])).map((r) => r.e.r[h] - r.e.rs[h]);
     const exAvg = ex.length ? ex.reduce((a, b) => a + b, 0) / ex.length : null;
     const beat = ex.length ? ex.filter((v) => v > 0).length / ex.length : null;
-    return `<div class="sg-tile"><small>Nach ${label}</small>
+    return `<div class="sg-tile${weak ? ' weak' : ''}"><small>Nach ${label}</small>
       <b class="${win >= 0.5 ? 'up' : 'down'}">${NF[0].format(win * 100)} % <span>im Plus</span></b>
-      <span>Ø ${pct(avg, 1, true, true)} · vs. S&amp;P ${pct(exAvg, 1, true, true)}</span>
-      <span class="muted">${done.length} Signal${done.length === 1 ? '' : 'e'}${beat !== null ? ` · ${NF[0].format(beat * 100)} % besser als S&amp;P` : ''}</span></div>`;
+      <span>Ø ${pct(avg, 1, true, true)} · Median ${pct(med, 1, true, true)}</span>
+      <span>vs. S&amp;P Ø ${pct(exAvg, 1, true, true)}${beat !== null ? ` · ${NF[0].format(beat * 100)} % besser` : ''}</span>
+      <span class="muted">${done.length} Signal${done.length === 1 ? '' : 'e'} aus ${days} Starttag${days === 1 ? '' : 'en'}</span>
+      ${weak ? `<span class="sg-weak" title="Fast alle Signale begannen an wenigen Tagen und erlebten dieselbe Marktphase. Aussagekräftig wird es ab etwa ${SIG_MIN_DAYS} verschiedenen Starttagen.">⚠ noch wenig aussagekräftig</span>` : ''}</div>`;
   }).join('');
   const open = rows.filter((r) => !r.e.d1 && isNum(r.ret));
   const openAvg = open.length ? open.reduce((a, r) => a + r.ret, 0) / open.length : null;
@@ -1796,8 +1809,19 @@ function ensureRefScores() {
 }
 
 // signs that a holding is getting weaker
+// next quarterly results: {days, txt} or null
+function earningsInfo(s) {
+  if (!s.earn) return null;
+  const days = daysBetween(todayIsoLocal(), s.earn);
+  if (days < 0) return null;
+  const txt = days === 0 ? 'heute' : days === 1 ? 'morgen' : `in ${days} Tagen`;
+  return { days, txt, date: shortDate(s.earn), est: !!s.earnEst };
+}
+
 function weakSignals(s) {
   const w = [];
+  const er = earningsInfo(s);
+  if (er && er.days <= 7) w.push(`Quartalszahlen ${er.txt}${er.est ? ' (geschätzt)' : ''}`);
   const etf = s.type === 'ETF';
   const p = posOf(s.s);
   if (p && isNum(p.refScore) && isNum(s.score) && s.score <= p.refScore - 15) {

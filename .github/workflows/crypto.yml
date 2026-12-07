@@ -1,0 +1,44 @@
+name: Krypto-Kennzahlen aktualisieren
+
+# CryptoRatio: gleitende Durchschnitte, RSI, Volatilität, Momentum und Altcoin-Saison für die
+# 250 größten Coins – landen im Branch "crypto-data". Kurse lädt die Webseite selbst live.
+# Krypto handelt rund um die Uhr; alle 2 Stunden reicht für Kennzahlen aus Tageskursen.
+on:
+  schedule:
+    - cron: "23 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: crypto-data
+  cancel-in-progress: false
+
+jobs:
+  crypto:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements.txt
+
+      - name: Kennzahlen berechnen
+        run: python -m stockratio.crypto --out crypto-data/coins.json
+
+      - name: Veröffentlichen (Branch crypto-data, nur ein Commit)
+        run: |
+          cd crypto-data
+          git init -q
+          git add coins.json
+          git -c user.name="github-actions[bot]" -c user.email="41898299+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Krypto $(date -u +'%Y-%m-%d %H:%M') UTC"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/crypto-data

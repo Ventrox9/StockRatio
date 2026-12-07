@@ -29,6 +29,7 @@ SUMMARY_MODULES = ",".join(
         "assetProfile",
         "recommendationTrend",
         "earningsTrend",
+        "calendarEvents",
     ]
 )
 

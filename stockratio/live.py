@@ -4,7 +4,7 @@ The daily build (stockratio.build) computes the ratios and the score once per da
 Prices move all day, so this script runs every 15 minutes during trading hours
 (workflow live.yml) and writes small files that the website loads directly:
 
-  quotes.json      {"t": iso, "sp52": S&P 500 52-week change,
+  quotes.json      {"t": iso, "sp52": S&P 500 52-week change, "fx": {currency: USD per unit},
                     "q": {symbol: [price, change today, epoch, 52w high, previous close,
                                    close one year ago]}}
   i/<SYM>.json     intraday chart: {"t": iso, "1d": series, "5d": series}
@@ -152,13 +152,29 @@ def read_json(path: Path) -> dict:
         return {}
 
 
+FX_CURRENCIES = {"EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "HKD", "SEK", "DKK", "NOK", "SGD", "ILS", "NZD"}
+
+
+def fetch_fx(client: YahooClient, currencies: set[str]) -> dict[str, float]:
+    """Exchange rates (USD per unit) for the portfolio's €/$ view – full precision."""
+    pairs = [f"{c}USD=X" for c in sorted(currencies) if c and c != "USD"]
+    out = {}
+    for sym, entry in fetch(client, pairs, "1d", "5m", workers=1).items():
+        rate = _num(entry["meta"].get("regularMarketPrice"))
+        if rate and rate > 0:
+            out[sym[:3]] = rate
+    return out
+
+
 def load_symbols(limit: int = 0) -> list[str]:
     symbols: list[str] = []
     source = os.environ.get("STOCKS_URL")
     if source:
         try:
             with urllib.request.urlopen(source, timeout=60) as resp:
-                symbols = [s["s"] for s in json.load(resp).get("stocks", [])]
+                payload = json.load(resp)
+            symbols = [s["s"] for s in payload.get("stocks", [])]
+            FX_CURRENCIES.update(k for k in (payload.get("fx") or {}) if k != "USD")
             log.info("%d symbols from %s", len(symbols), source)
         except Exception as exc:
             log.warning("symbol list not available (%s): %s", source, exc)
@@ -266,7 +282,13 @@ def main() -> int:
         merged[sym] = q[:5] + [ref]
     idx = merged.get(INDEX)
     sp52 = round(idx[0] / idx[5] - 1, 4) if idx and idx[5] else None
-    write_json(args.out / "quotes.json", {"t": now, "sp52": sp52, "q": merged})
+    try:
+        fx = fetch_fx(client, FX_CURRENCIES)
+    except Exception as exc:
+        log.warning("FX rates not available: %s", exc)
+        fx = {}
+    fx = {**read_json(args.out / "quotes.json").get("fx", {}), **fx}
+    write_json(args.out / "quotes.json", {"t": now, "sp52": sp52, "fx": fx, "q": merged})
 
     log.info("done in %.0fs", time.monotonic() - started)
     return 0

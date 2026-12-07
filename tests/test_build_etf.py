@@ -12,3 +12,10 @@ def test_etf_is_flagged_with_fund_volume():
     assert r["aum"] == 2.2
     assert r["pe"] is None and r["nA"] == 0
     assert r["ma200"] == 0.25
+
+
+def test_earnings_date_is_extracted():
+    from stockratio.metrics import _earnings_date
+    qs = {"calendarEvents": {"earnings": {"earningsDate": [1803502800], "isEarningsDateEstimate": True}}}
+    assert _earnings_date(qs) == {"earn": "2027-02-24", "earnEst": True}
+    assert _earnings_date({}) == {}

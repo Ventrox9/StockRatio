@@ -54,7 +54,7 @@ jobs:
           PREVIOUS_DATA: ${{ steps.pages.outputs.base_url }}/data/stocks.json
         run: python -m stockratio.build --workers 6
 
-      - name: Signal-Verlauf fortschreiben (Branch signals → data/signals.json)
+      - name: Signal-Verlauf & Score-Archiv fortschreiben (Branch signals → data/signals.json)
         # Fehler hier verhindern nicht die Veröffentlichung – der Verlauf geht dabei nicht verloren.
         continue-on-error: true
         run: |
@@ -71,7 +71,9 @@ jobs:
           else
             echo "::error::Branch signals nicht erreichbar – Verlauf wird nicht verändert"; exit 1
           fi
-          python -m stockratio.signals --stocks site/data/stocks.json --state signals/signals.json --out site/data/signals.json
+          # dazu ein tägliches Archiv (Score, Säulen, Kurs, Kennzahlen) für spätere Auswertungen
+          python -m stockratio.signals --stocks site/data/stocks.json --state signals/signals.json \
+            --out site/data/signals.json --archive signals/archive
           git -C signals add -A
           tree=$(git -C signals write-tree)
           commit=$(git -C signals -c user.name="github-actions[bot]" -c user.email="41898299+github-actions[bot]@users.noreply.github.com" \
@@ -81,7 +83,7 @@ jobs:
       - name: Cache-Busting (CSS/JS-Version = Commit + Datenstand)
         run: |
           VERSION="${GITHUB_SHA::8}-$(date -u +%Y%m%d%H%M)"
-          sed -i "s/__VERSION__/${VERSION}/g" site/index.html site/sw.js
+          sed -i "s/__VERSION__/${VERSION}/g" site/index.html site/sw.js site/crypto/index.html
           grep -o 'v=[^"]*' site/index.html
 
       - uses: actions/upload-pages-artifact@v3

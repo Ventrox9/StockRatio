@@ -1,6 +1,6 @@
 # StockRatio – Aktien-Screener
 
-### 👉 [**StockRatio öffnen**](https://ventrox9.github.io/StockRatio/)
+### 👉 [**StockRatio öffnen**](https://ventrox9.github.io/StockRatio/) · [**CryptoRatio (Krypto) öffnen**](https://ventrox9.github.io/StockRatio/crypto/)
 
 > Das Tool läuft unter **https://ventrox9.github.io/StockRatio/** – diese Seite hier ist nur die Beschreibung.
 > Tipp: Im Handy-Browser über *⋮ → „Zum Startbildschirm hinzufügen“* als App speichern, dann landest du immer direkt im Tool.
@@ -25,6 +25,7 @@ Veröffentlicht wird alles auf **GitHub Pages**. Es gibt keinen Server und keine
 | **Score** | Gewichtete Kombination aus Bewertung (30 %), Analysten (25 %), Qualität (20 %), Wachstum (15 %), Momentum (10 %) |
 | **Bedienung** | Suche, Schnellfilter („Günstig & stark“, „Wachstum fair bewertet“, „Value“, „Analysten-Lieblinge“, „Dividende“, „Vorsicht: teuer“), Filter als Tipp-Chips (Signal, Bewertung, Analysten, Index) plus Land/Region, Sektor und Kennzahlen-Grenzen, aktive Filter als entfernbare Chips, ein Sortiermenü („Bester Score“, „Höchstes Kurspotenzial“ …), vier Ansichten, Detailansicht mit Begründung, Favoriten ★, CSV-Export, teilbare Links (Filter stehen in der URL), Handy-tauglich |
 | **Kurse & Chart** | Aktuelle Kurse (alle 15 Min. während der Handelszeiten, mit Uhrzeit des Kurses). In der Detailansicht ein **Kurs-Chart** mit den Zeiträumen **1 T · 5 T · 1 M · 6 M · YTD · 1 J · 5 J · Max**, Fadenkreuz zum Ablesen einzelner Kurse und der Vortagesschluss als Linie |
+| **Quartalszahlen** | Nächster Termin der Quartalszahlen in der Detailansicht; in den letzten 7 Tagen davor ein Hinweis „Zahlen in X Tagen“ auf der Karte – Kurse springen an diesen Tagen oft stark |
 | **Darstellung** | Drei Farbschemata – **Dunkel**, **Hell**, **Beige** – oder automatisch nach Gerät (Knopf ◐ oben rechts oder Einstellungen). **Firmenlogos** von financialmodelingprep.com (ersatzweise das Website-Symbol, sonst Initialen); abschaltbar in den Einstellungen |
 
 ### So funktioniert der Score
@@ -67,12 +68,41 @@ Kursentwicklung seitdem verfolgt. Drei Signal-Arten (umschaltbar):
 - **Auswertung nach Haltedauer** – ältere Signale sind aussagekräftiger: Nach **1 Woche, 1 Monat, 3 und 6 Monaten** wie viele
   Signale im Plus lagen, Ø Entwicklung, Ø gegenüber dem S&P 500 und wie oft der Index geschlagen wurde. Es zählen nur Signale,
   die die jeweilige Haltedauer schon erreicht haben.
+- **Aussagekraft:** Neben dem Durchschnitt steht der **Median** und aus wie vielen verschiedenen Starttagen die Signale
+  stammen. Kommen sie aus weniger als 10 Starttagen, ist die Kachel gestrichelt und mit „noch wenig aussagekräftig“
+  markiert – dann spiegeln die Zahlen eher eine einzelne Marktphase als die Qualität des Signals.
+- **Tagesarchiv:** Jeder Tageslauf legt zusätzlich einen Schnappschuss aller Scores, Teilnoten und Kennzahlen unter
+  `archive/JJJJ-MM-TT.json` im Branch `signals` ab – Grundlage für spätere Backtests („Was hätte Score ≥ 90 vor einem Jahr
+  gebracht?“).
 - Aktive Signale stehen auch in der Detailansicht einer Aktie („Signal Starker Kauf seit …“).
 - **So entsteht es:** Nach jedem Tageslauf schreibt `stockratio/signals.py` den Verlauf fort und speichert ihn im Branch
   **`signals`** (ein Commit pro Lauf, die Historie bleibt erhalten); die Seite zeigt ihn als `data/signals.json`.
   Beim allerersten Lauf werden die „Starker Kauf“-Signale der **letzten 3 Monate rückwirkend** aus Yahoos monatlicher
   Analysten-Historie ermittelt (Startdatum auf den Monat genau, markiert mit „rückwirkend“). Score-Signale lassen sich nicht
   rekonstruieren und werden ab dem Start erfasst.
+
+## CryptoRatio – Krypto-Analyse (eigene Seite)
+
+Über den Umschalter ganz oben (**StockRatio · Aktien ⇄ CryptoRatio · Krypto**) wechselst du auf eine komplett eigene Seite
+(`/crypto/`) für Kryptowährungen – gleiche Farbschemata, eigene Daten.
+
+- **Marktüberblick:** gesamte Marktkapitalisierung (24 h), Bitcoin-Dominanz, **Fear & Greed Index** mit 30-Tage-Verlauf,
+  **Altcoin-Saison-Index** (wie viele der 50 größten Coins Bitcoin in 90 Tagen geschlagen haben) und **Marktbreite**
+  (Anteil der Top 100 über ihrer 200-Tage-Linie).
+- **Die Großen:** Bitcoin, Ethereum, Solana und XRP als eigene Karten mit Live-Kurs, 7-Tage-Verlauf, Trend, RSI, Abstand zur
+  200-Tage-Linie und zum Allzeithoch, Momentum-Rang.
+- **Alle Coins (Top 250):** Suche, Schnellfilter (Favoriten, Aufwärtstrend, überverkauft/überkauft, stärker als BTC,
+  Top-Momentum, nahe Allzeithoch), Sortierung, Favoriten ★. Stablecoins und Wrapped-Token sind ausgeblendet (zuschaltbar).
+- **Detailansicht:** Chart (1 T · 7 T · 1 M · 3 M · 1 J · Max) mit 50- und 200-Tage-Linie, Fadenkreuz, regelbasierte
+  **Einordnung** (Trend, RSI, Momentum, Stärke gegenüber Bitcoin, Allzeithoch, Schwankung, noch nicht freigegebene Coins,
+  Handelsvolumen), Kursentwicklung, Technik- und Marktdaten. Preise in **$ oder €** (Knopf oben).
+- **Daten:** Kurse live im Browser von **Binance** (alle 15 s) und **CoinGecko** (alle 2 Min.), Stimmung von alternative.me.
+  Trend, RSI, Volatilität, Momentum und Altcoin-Saison berechnet `stockratio/crypto.py` alle 2 Stunden (Workflow
+  „Krypto-Kennzahlen aktualisieren“) aus bis zu 1.000 Tageskursen und legt sie im Branch **`crypto-data`** ab; die Seite
+  rechnet RSI und Trend mit dem Live-Kurs weiter.
+- **Warum nicht CoinMarketCap?** Die CoinMarketCap-API braucht einen persönlichen API-Schlüssel, der in einer öffentlichen
+  Webseite für jeden sichtbar wäre, und die kostenlose Stufe erlaubt keine Kurs-Historie. CoinGecko liefert dieselben
+  Marktdaten ohne Schlüssel; in der Detailansicht gibt es trotzdem einen Link zu CoinMarketCap.
 
 ## Aktuelle Kurse & Charts
 
@@ -89,6 +119,7 @@ Kennzahlen und Score werden einmal am Tag berechnet – der **Kurs** dagegen wir
   „vs. S&P 500“. **Score und Signal** bleiben auf dem Stand der täglichen Berechnung.
 - In der Detailansicht steht die **Uhrzeit des Kurses** (z. B. „Kurs von heute 21:00 Uhr · NasdaqGS“), ein grüner Punkt
   zeigt einen Kurs jünger als 30 Minuten. US-Kurse von Yahoo sind Echtzeit-Kurse, europäische meist 15 Minuten verzögert.
+- **Wechselkurse** für die €/$-Umrechnung im Portfolio kommen mit jedem Kurs-Lauf frisch mit (nicht nur einmal am Tag).
 - Ein Kurs ist damit meist höchstens ca. 10–15 Minuten alt.
   Für Kurse auf die Sekunde bräuchte es einen eigenen Server bzw. einen kostenpflichtigen Kursdienst.
 
@@ -185,10 +216,13 @@ stockratio/
   metrics.py    Kennzahlen aus den Rohdaten (inkl. Währungsumrechnung, PEG-Berechnung)
   scoring.py    StockRatio-Score und Branchen-Mediane
   build.py      Lädt alles, berechnet Score, schreibt site/data/stocks.json
+  live.py       Kurse, Charts und Wechselkurse (Branch live-data)
+  signals.py    Signal-Verlauf und Tagesarchiv (Branch signals)
+  crypto.py     CryptoRatio-Kennzahlen (Branch crypto-data)
 data/
   universe.csv  Aktuelle Aktienliste (Fallback, falls eine Quelle ausfällt)
   isin_map.json Cache ISIN -> Yahoo-Ticker
-site/           Statische Webseite (HTML/CSS/JS ohne Build-Schritt)
+site/           Statische Webseite (HTML/CSS/JS ohne Build-Schritt), site/crypto/ = CryptoRatio
 watchlist.txt   Eigene Zusatz-Aktien
 ```
 

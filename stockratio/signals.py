@@ -235,6 +235,21 @@ def fetch_history(symbols: list[str], range_: str = "2y") -> dict[str, list[tupl
     return out
 
 
+# ------------------------------------------------------------------ daily archive
+
+ARCHIVE_COLUMNS = ["s", "score", "sVal", "sQual", "sGrow", "sAna", "sMom", "px", "cur", "rec", "nA",
+                   "fpe", "peg", "up", "rev90", "r52", "mcap", "sec"]
+
+
+def snapshot(stocks: list[dict], day: date) -> dict:
+    """Score, pillars, price and the main ratios of every stock on one day – kept so that any rule
+    ("score >= 90", "only valuation + quality", other weights …) can be tested later against what
+    the prices did afterwards. About 100 KB per day."""
+    rows = [[s.get(c) for c in ARCHIVE_COLUMNS] for s in stocks if s.get("type") != "ETF"
+            and not s.get("stale")]
+    return {"day": day.isoformat(), "columns": ARCHIVE_COLUMNS, "rows": rows}
+
+
 # ------------------------------------------------------------------ main
 
 def run(state: dict, stocks: list[dict], today: date, history=fetch_history) -> dict:
@@ -269,12 +284,21 @@ def main() -> int:
     parser.add_argument("--stocks", type=Path, default=Path("site/data/stocks.json"))
     parser.add_argument("--state", type=Path, default=Path("signals/signals.json"))
     parser.add_argument("--out", type=Path, default=Path("site/data/signals.json"))
+    parser.add_argument("--archive", type=Path, default=None,
+                        help="directory for the daily snapshot (archive/YYYY-MM-DD.json)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     stocks = json.loads(args.stocks.read_text(encoding="utf-8")).get("stocks", [])
     state = json.loads(args.state.read_text(encoding="utf-8")) if args.state.exists() else {}
-    state = run(state, stocks, market_day())
+    today = market_day()
+    state = run(state, stocks, today)
+    if args.archive:
+        snap = snapshot(stocks, today)
+        path = args.archive / f"{today.isoformat()}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(snap, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        log.info("archived %d stocks to %s", len(snap["rows"]), path)
     text = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
     for path in (args.state, args.out):
         path.parent.mkdir(parents=True, exist_ok=True)

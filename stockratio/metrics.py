@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 
 
 def _num(value) -> float | None:
@@ -151,8 +152,19 @@ def extract(symbol: str, qs: dict, fx_to_usd: dict[str, float]) -> dict:
         "ma200": _round((px / ma200 - 1) if (px and ma200) else None, 4),
         "hi52": _round((px / hi52 - 1) if (px and hi52) else None, 4),
         "beta": _round(_num(sd.get("beta")) or _num(ks.get("beta")), 2),
+        # next quarterly results (Yahoo marks dates that are not confirmed yet as estimates)
+        **_earnings_date(qs),
         "_sp52": sp52,
     }
+
+
+def _earnings_date(qs: dict) -> dict:
+    earnings = (qs.get("calendarEvents") or {}).get("earnings") or {}
+    dates = [d for d in (_num(x) for x in earnings.get("earningsDate") or []) if d]
+    if not dates:
+        return {}
+    day = datetime.fromtimestamp(min(dates), timezone.utc).date().isoformat()
+    return {"earn": day, "earnEst": bool(earnings.get("isEarningsDateEstimate"))}
 
 
 def _earnings_growth(qs: dict) -> dict[str, float | None]:

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CryptoRatio</title>
+  <meta name="description" content="Krypto-Analyse: Bitcoin, Ethereum, Solana, XRP und die 250 größten Coins – Live-Kurse, Trend, RSI, Momentum, Fear &amp; Greed und Altcoin-Saison.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='16' fill='%23d97706'/%3E%3Cpath d='M12 9h6a3.5 3.5 0 0 1 0 7h-6zm0 7h7a3.5 3.5 0 0 1 0 7h-7zm2-10v3m4-3v3m-4 14v3m4-3v3' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../style.css?v=__VERSION__">
+  <link rel="stylesheet" href="crypto.css?v=__VERSION__">
+  <link rel="manifest" href="../manifest.json">
+  <meta name="theme-color" id="themeColor" content="#161a21">
+  <script>
+    /* same colour scheme as StockRatio, applied before the first paint */
+    try { var t = JSON.parse(localStorage.getItem('stockratio.theme') || 'null'); if (t && t !== 'auto') document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="apple-touch-icon" href="../icons/icon-192.png">
+</head>
+<body class="crypto-app">
+  <nav class="app-switch" aria-label="App wechseln">
+    <a href="../" data-app="stock">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/></svg>StockRatio<small>Aktien</small></a>
+    <a href="./" aria-current="page" data-app="crypto">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 7.5h4a2.2 2.2 0 0 1 0 4.5h-4zm0 4.5h4.6a2.25 2.25 0 0 1 0 4.5H9.5zM11 6v1.5m2.5-1.5v1.5M11 16.5V18m2.5-1.5V18"/></svg>CryptoRatio<small>Krypto</small></a>
+  </nav>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="16"/><path d="M12 9h6a3.5 3.5 0 0 1 0 7h-6zm0 7h7a3.5 3.5 0 0 1 0 7h-7zm2-10v3m4-3v3m-4 14v3m4-3v3"/></svg>
+        <div>
+          <h1>CryptoRatio</h1>
+          <p class="sub desk-only">Krypto-Analyse · Live-Kurse · Trend &amp; Momentum</p>
+          <p class="sub mob-line" id="metaMob">Lade Kurse …</p>
+        </div>
+      </div>
+      <div class="meta desk-only" id="meta">Lade Kurse …</div>
+      <button class="plan-btn cur-btn" id="curToggle" aria-label="Währung umschalten" title="Währung umschalten">$</button>
+      <div class="theme-wrap">
+        <button class="plan-btn icon-only" id="themeOpen" aria-label="Darstellung wählen" aria-haspopup="menu" aria-expanded="false" title="Darstellung">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>
+        </button>
+        <div class="theme-menu" id="themeMenu" role="menu" hidden></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="cr-market" id="market" aria-label="Marktüberblick"></section>
+
+    <h2 class="cr-h">Die Großen</h2>
+    <section class="cr-core" id="core" aria-label="Bitcoin, Ethereum, Solana, XRP"></section>
+
+    <h2 class="cr-h">Alle Coins</h2>
+    <section class="controls cr-controls" aria-label="Suche und Filter">
+      <div class="search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="q" type="search" placeholder="Name oder Kürzel …" autocomplete="off" aria-label="Coin suchen">
+      </div>
+      <div class="presets cr-chips" id="chips" role="toolbar" aria-label="Schnellfilter"></div>
+    </section>
+    <section class="view-bar">
+      <label class="cr-toggle"><input type="checkbox" id="showAll"> Stablecoins &amp; Wrapped zeigen</label>
+      <div class="view-right">
+        <div class="result-count" id="count"></div>
+        <label class="sort-ctl">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>
+          <select id="sort" aria-label="Sortierung"></select>
+        </label>
+      </div>
+    </section>
+    <div class="cr-list" id="list" role="list"></div>
+    <button class="btn more" id="more" hidden></button>
+    <p class="empty" id="empty" hidden>Keine Coins in dieser Auswahl.</p>
+
+    <section class="explain cr-explain">
+      <h2>So liest du CryptoRatio</h2>
+      <div class="explain-grid">
+        <details open>
+          <summary>Trend (200-Tage-Linie)</summary>
+          <p>Der Durchschnittskurs der letzten 200 Tage zeigt den langfristigen Trend, der 50-Tage-Durchschnitt den mittelfristigen.</p>
+          <ul>
+            <li><b>Aufwärtstrend:</b> Kurs und 50-Tage-Linie über der 200-Tage-Linie.</li>
+            <li><b>Erholung:</b> Kurs wieder über der 200-Tage-Linie, die 50-Tage-Linie noch darunter.</li>
+            <li><b>Schwächephase:</b> Kurs unter die 200-Tage-Linie gefallen, die 50-Tage-Linie noch darüber.</li>
+            <li><b>Abwärtstrend:</b> Kurs und 50-Tage-Linie unter der 200-Tage-Linie.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>RSI (Relative Stärke, 14 Tage)</summary>
+          <p>Misst, wie stark die Gewinne der letzten 14 Tage im Verhältnis zu den Verlusten waren (0–100).
+            <b>Unter 30 = überverkauft</b> (stark gefallen, oft folgt eine Gegenbewegung), <b>über 70 = überkauft</b>.
+            In starken Trends kann der RSI lange in diesen Zonen bleiben – allein ist er kein Kaufsignal.</p>
+        </details>
+        <details>
+          <summary>Momentum-Rang &amp; vs. Bitcoin</summary>
+          <p><b>Momentum-Rang 0–100:</b> Kursentwicklung über 30, 90 und 180 Tage und Abstand zur 200-Tage-Linie im Vergleich
+            zu allen anderen Coins. 80 = stärker als 80 % der Coins. <b>vs. BTC:</b> Entwicklung relativ zu Bitcoin – die meisten
+            Altcoins schwanken stärker als Bitcoin und lohnen sich nur, wenn sie Bitcoin schlagen.</p>
+        </details>
+        <details>
+          <summary>Fear &amp; Greed, Altcoin-Saison, Dominanz</summary>
+          <p><b>Fear &amp; Greed Index</b> (alternative.me): Stimmung am Kryptomarkt von 0 (extreme Angst) bis 100 (extreme Gier) –
+            extreme Angst war historisch oft eher eine Kaufgelegenheit, extreme Gier ein Warnzeichen.
+            <b>Altcoin-Saison:</b> Wie viele der 50 größten Coins Bitcoin in den letzten 90 Tagen geschlagen haben
+            (ab 75 „Altcoin-Saison“, bis 25 „Bitcoin-Saison“). <b>BTC-Dominanz:</b> Anteil von Bitcoin am gesamten Kryptomarkt.</p>
+        </details>
+        <details>
+          <summary>Volatilität &amp; Allzeithoch</summary>
+          <p><b>Volatilität:</b> Schwankung der Tageskurse der letzten 30 Tage, auf ein Jahr hochgerechnet. 60 % heißt: Ein Jahr mit
+            ±60 % ist normal. Aktien liegen meist bei 15–30 %. <b>vom ATH:</b> Abstand zum Allzeithoch.</p>
+        </details>
+        <details>
+          <summary>Datenquellen &amp; Aktualität</summary>
+          <p>Kurse live von <b>Binance</b> (alle 15 Sekunden, Kurs in USDT ≈ US-Dollar) und <b>CoinGecko</b> (alle 2 Minuten,
+            auch für Coins ohne Binance-Handel), Marktdaten von CoinGecko, Stimmung von alternative.me. Trend, RSI, Momentum und
+            Volatilität berechnet der Workflow „Krypto-Kennzahlen aktualisieren“ alle 2 Stunden aus den Tageskursen; die Seite
+            rechnet sie mit dem Live-Kurs weiter. Stablecoins und „Wrapped“-Token sind standardmäßig ausgeblendet.</p>
+        </details>
+      </div>
+      <p class="disclaimer"><b>Keine Anlageberatung.</b> Kryptowährungen sind sehr riskant – Verluste von 70–90 % sind schon oft
+        vorgekommen. Alle Kennzahlen beruhen auf vergangenen Kursen und sagen keine Kurse voraus.</p>
+    </section>
+  </main>
+
+  <dialog id="detail" aria-labelledby="dTitle">
+    <div class="d-inner" id="detailBody"></div>
+  </dialog>
+
+  <script src="crypto.js?v=__VERSION__"></script>
+</body>
+</html>
