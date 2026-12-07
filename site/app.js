@@ -3059,6 +3059,12 @@ async function updateNotifyDot() {
   } catch { /* ignore */ }
 }
 
+// settings: one foldable card per topic, the current state is visible in the card header
+const SET_OPEN = new Set(); // unfolded cards survive re-renders while the drawer is open
+const setCard = (id, icon, title, status, body) => `<details class="set-card" data-set-card="${id}"${SET_OPEN.has(id) ? ' open' : ''}>
+    <summary><span class="set-ic" aria-hidden="true">${icon}</span><span class="set-t"><b>${title}</b><small>${status}</small></span></summary>
+    <div class="set-in">${body}</div></details>`;
+
 async function renderSettings() {
   const body = $('#settingsBody');
   const supported = pushSupported();
@@ -3067,86 +3073,77 @@ async function renderSettings() {
   const active = NOTIFY.enabled && perm === 'granted';
   const hist = self.SRNotify ? ((await SRNotify.idb.get('notify.history').catch(() => [])) || []) : [];
   const { base } = repoInfo();
-  const permTxt = { granted: '✓ erlaubt', denied: '✕ blockiert', default: 'noch nicht gefragt', unsupported: 'nicht unterstützt' }[perm];
   const fmt = (iso) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const themeName = (THEMES.find((t) => t[0] === theme) || [, 'Automatisch'])[1];
+  const nOn = NOTIFY_OPTIONS.filter(([k]) => NOTIFY[k]).length;
 
-  body.innerHTML = `
-    <section class="set-sec">
-      <h3>🎨 Darstellung</h3>
+  // 1 appearance
+  const look = setCard('look', '🎨', 'Darstellung', `${esc(themeName)} · Logos ${logosOn() ? 'an' : 'aus'}`, `
       <div class="theme-list" role="radiogroup" aria-label="Farbschema">${themeOptionsHtml()}</div>
       <label class="sw"><input type="checkbox" data-logos ${logosOn() ? 'checked' : ''}><span class="sw-ui"></span>
-        <span class="sw-txt"><b>Firmenlogos anzeigen</b><small>Logos werden von financialmodelingprep.com geladen (ersatzweise das Website-Symbol). Aus = Initialen.</small></span></label>
-    </section>
+        <span class="sw-txt"><b>Firmenlogos anzeigen</b><small>Aus = Initialen statt Logos</small></span></label>`);
 
-    <section class="set-sec">
-      <h3>🔔 Benachrichtigungen</h3>
+  // 2 notifications
+  const nStatus = !supported ? 'in diesem Browser nicht möglich' : perm === 'denied' ? '⚠ im Browser blockiert'
+    : active ? `<span class="set-on">an</span> · ${nOn} von ${NOTIFY_OPTIONS.length} Hinweisarten` : NOTIFY.enabled ? 'aus' : 'pausiert';
+  const notify = setCard('notify', '🔔', 'Benachrichtigungen', nStatus, `
       ${!supported ? '<p class="set-warn">Dieser Browser unterstützt keine Push-Benachrichtigungen. Auf Android funktioniert es mit Chrome.</p>' : ''}
-      <div class="set-status">
-        <div><small>Erlaubnis im Browser</small><b>${permTxt}</b></div>
-        <div><small>Push-Verbindung</small><b>${sub ? '✓ verbunden' : '– nicht verbunden'}</b></div>
-      </div>
+      ${perm === 'denied' ? '<p class="set-warn">Im Browser blockiert – erlaube Benachrichtigungen für diese Seite in den Website-Einstellungen (Schloss-Symbol neben der Adresse).</p>' : ''}
       ${active ? `
         <label class="sw master"><input type="checkbox" data-nset="enabled" checked><span class="sw-ui"></span>
-          <span class="sw-txt"><b>Benachrichtigungen an</b><small>Alle Hinweise vorübergehend aus- und wieder einschalten</small></span></label>`
-      : `<button class="btn primary set-enable" data-set-act="enable" ${supported ? '' : 'disabled'}>🔔 Benachrichtigungen aktivieren</button>`}
-      <div class="set-opts ${active ? '' : 'off'}">
-        ${NOTIFY_OPTIONS.map(([k, t, d]) => `<label class="sw"><input type="checkbox" data-nset="${k}" ${NOTIFY[k] ? 'checked' : ''} ${active ? '' : 'disabled'}><span class="sw-ui"></span>
-          <span class="sw-txt"><b>${t}</b><small>${d}</small></span></label>`).join('')}
-      </div>
-      ${active ? `<div class="set-row"><button class="btn" data-set-act="test">Test-Benachrichtigung</button>
-        ${sub ? '<button class="btn ghost" data-set-act="disconnect">Gerät abmelden</button>' : ''}</div>` : ''}
-    </section>
+          <span class="sw-txt"><b>Benachrichtigungen an</b><small>Alle Hinweise vorübergehend aus- und wieder einschalten</small></span></label>
+        <div class="set-opts">
+          ${NOTIFY_OPTIONS.map(([k, t, d]) => `<label class="sw"><input type="checkbox" data-nset="${k}" ${NOTIFY[k] ? 'checked' : ''}><span class="sw-ui"></span>
+            <span class="sw-txt"><b>${t}</b><small>${d}</small></span></label>`).join('')}
+        </div>
+        <div class="set-row"><button class="btn" data-set-act="test">Test-Benachrichtigung</button>
+          ${sub ? '<button class="btn ghost" data-set-act="disconnect">Gerät abmelden</button>' : ''}</div>`
+      : `<p class="muted">Hinweise bei starken Verschlechterungen oder Verbesserungen im Portfolio, erreichten Take-Profit-/Stop-Loss-Zielen,
+          neuen starken Kaufsignalen und mittwochs &amp; freitags eine Übersicht. Was genau, stellst du nach dem Aktivieren ein.</p>
+        <button class="btn primary set-enable" data-set-act="enable" ${supported && perm !== 'denied' ? '' : 'disabled'}>🔔 Benachrichtigungen aktivieren</button>`}`);
 
-    <section class="set-sec">
-      <h3>📲 Push auch bei geschlossener App (einmalige Einrichtung)</h3>
-      <p class="muted">Damit dein Handy auch Hinweise bekommt, wenn die Seite geschlossen ist, schickt GitHub jeden Werktag morgens einen Weckruf.
-        Die Prüfung selbst passiert auf deinem Gerät – dein Portfolio verlässt es nie. Ohne diese Einrichtung bekommst du die Hinweise beim Öffnen der Seite.</p>
+  // 3 push while the app is closed (one-time setup)
+  const steps = [active, !!vapid, !!sub];
+  const done = steps.filter(Boolean).length;
+  const mark = (ok, n) => `<span class="set-step ${ok ? 'ok' : ''}" aria-hidden="true">${ok ? '✓' : n}</span>`;
+  const push = !supported ? '' : setCard('push', '📲', 'Push bei geschlossener App', done === 3 ? '<span class="set-on">eingerichtet</span>' : `optional · ${done} von 3 Schritten`, `
+      <p class="muted">Ohne Einrichtung kommen die Hinweise beim Öffnen der Seite. Mit Einrichtung weckt GitHub dein Handy jeden Werktag morgens –
+        geprüft wird auf deinem Gerät, dein Portfolio verlässt es nie.</p>
       <ol class="set-steps">
-        <li>Oben <b>„Benachrichtigungen aktivieren“</b> und erlauben.</li>
-        <li>${vapid
-          ? `Schlüssel vorhanden (erzeugt am ${new Date(vapid.at).toLocaleDateString('de-DE')}).
-             <button class="btn ghost" data-set-act="keys">Neu erzeugen</button>`
-          : `<button class="btn" data-set-act="keys" ${active ? '' : 'disabled'}>🔑 Schlüssel erzeugen</button>
-             – entsteht auf diesem Gerät, niemand sonst sieht ihn.`}
+        <li>${mark(steps[0], 1)}<div>${steps[0] ? 'Benachrichtigungen sind aktiviert.' : 'Oben unter <b>Benachrichtigungen</b> aktivieren und erlauben.'}</div></li>
+        <li>${mark(steps[1], 2)}<div>${vapid
+          ? `Schlüssel vorhanden (vom ${new Date(vapid.at).toLocaleDateString('de-DE')}). <button class="btn ghost sm" data-set-act="keys">Neu erzeugen</button>`
+          : `<button class="btn" data-set-act="keys" ${active ? '' : 'disabled'}>🔑 Schlüssel erzeugen</button> <small class="muted">entsteht auf diesem Gerät</small>`}
           ${shownPrivateKey ? `<div class="key-box">
             <small>Privater Schlüssel – <b>nur jetzt sichtbar</b>. Als Secret <code>VAPID_PRIVATE_KEY</code> speichern:</small>
             <input type="text" readonly value="${esc(shownPrivateKey)}" aria-label="Privater Schlüssel">
             <div class="set-row"><button class="btn" data-set-act="copykey">Schlüssel kopieren</button>
             <a class="btn ghost" href="${base}/settings/secrets/actions/new" target="_blank" rel="noopener">Secret anlegen ↗</a></div>
-          </div>` : ''}</li>
-        <li>${sub
-          ? `<button class="btn" data-set-act="copy">Abo-Code kopieren</button>
-            und als Secret <code>PUSH_SUBSCRIPTIONS</code> speichern (Name genau so):
-            <a href="${base}/settings/secrets/actions/new" target="_blank" rel="noopener">Secret anlegen ↗</a>
-            <div class="key-box sub-box"><small>Dein Abo-Code – muss mit <code>{"endpoint":"https://</code> beginnen und komplett eingefügt werden:</small>
+          </div>` : ''}</div></li>
+        <li>${mark(steps[2], 3)}<div>${sub
+          ? `<button class="btn" data-set-act="copy">Abo-Code kopieren</button> und als Secret <code>PUSH_SUBSCRIPTIONS</code>
+            <a href="${base}/settings/secrets/actions/new" target="_blank" rel="noopener">anlegen ↗</a>
+            <div class="key-box sub-box"><small>Muss mit <code>{"endpoint":"https://</code> beginnen und komplett eingefügt werden:</small>
               <input type="text" readonly value="${esc(JSON.stringify(sub.toJSON()))}" aria-label="Abo-Code"></div>`
-          : `<b class="set-warn">Noch keine Push-Verbindung auf diesem Gerät</b> – deshalb gibt es noch keinen Abo-Code.
-            ${vapid && active ? '<button class="btn" data-set-act="connect">Jetzt verbinden</button>' : 'Erst Schritt 1 und 2 erledigen.'}`}</li>
-        <li>Testen: <a href="${base}/actions/workflows/notify.yml" target="_blank" rel="noopener">Actions → „Benachrichtigungen senden“ ↗</a>
-          → <i>Run workflow</i> mit Typ <code>test</code>.</li>
+          : `Abo-Code: noch keine Push-Verbindung auf diesem Gerät. ${vapid && active ? '<button class="btn" data-set-act="connect">Jetzt verbinden</button>' : '<small class="muted">Erst Schritt 1 und 2.</small>'}`}</div></li>
       </ol>
-      <p class="muted small">Kontrolle: Unter <a href="${base}/actions/workflows/notify.yml" target="_blank" rel="noopener">Actions → „Benachrichtigungen senden“ ↗</a>
-        ist jeder Lauf grün, der wirklich gesendet hat – rot heißt: Secrets fehlen oder der Abo-Code ist abgelaufen.
-        Im Verlauf unten steht bei jedem Hinweis, ob er <b>per Push</b> oder <b>beim Öffnen der App</b> kam.</p>
-      <p class="muted small">Mehrere Geräte: Codes als Liste eintragen – <code>[Code1, Code2]</code>. Nach „Gerät abmelden“ entsteht beim nächsten Aktivieren ein neuer Code.</p>
-    </section>
+      <details class="set-more"><summary>Testen, Kontrolle &amp; mehrere Geräte</summary>
+        <p>Testen: <a href="${base}/actions/workflows/notify.yml" target="_blank" rel="noopener">Actions → „Benachrichtigungen senden“ ↗</a> → <i>Run workflow</i> mit Typ <code>test</code>.
+          Jeder grüne Lauf hat wirklich gesendet – rot heißt: Secrets fehlen oder der Abo-Code ist abgelaufen.</p>
+        <p>Mehrere Geräte: Codes als Liste eintragen – <code>[Code1, Code2]</code>. Nach „Gerät abmelden“ entsteht beim nächsten Aktivieren ein neuer Code.</p>
+      </details>`);
 
-    <section class="set-sec">
-      <h3>🕑 Verlauf</h3>
-      ${hist.length ? `<ul class="set-hist">${hist.slice(0, 12).map((h) => `<li><a href="${esc(h.url || '#')}" data-set-close-link><b>${esc(h.title)}</b><span>${esc(h.body)}</span><small>${fmt(h.at)}${h.via === 'push' ? ' · per Push' : h.via === 'app' ? ' · beim Öffnen der App' : ''}</small></a></li>`).join('')}</ul>`
-      : '<p class="muted">Noch keine Hinweise. Die erste Prüfung legt den Vergleichsstand an – ab dem nächsten Datenupdate werden Änderungen gemeldet.</p>'}
-    </section>
+  // 4 history
+  const history_ = setCard('hist', '🕑', 'Verlauf', hist.length ? `${hist.length} Hinweis${hist.length === 1 ? '' : 'e'} · zuletzt ${fmt(hist[0].at)}` : 'noch keine Hinweise',
+    hist.length ? `<ul class="set-hist">${hist.slice(0, 12).map((h) => `<li><a href="${esc(h.url || '#')}" data-set-close-link><b>${esc(h.title)}</b><span>${esc(h.body)}</span><small>${fmt(h.at)}${h.via === 'push' ? ' · per Push' : h.via === 'app' ? ' · beim Öffnen der App' : ''}</small></a></li>`).join('')}</ul>`
+      : '<p class="muted">Die erste Prüfung legt den Vergleichsstand an – ab dem nächsten Datenupdate werden Änderungen gemeldet.</p>');
 
-    <section class="set-sec">
-      <h3>💱 Broker</h3>
-      ${brokerSelect()}
-      <p class="muted small">Begrenzt Take Profits auf Werte, die dein Broker annimmt (Revolut: max. 150 % des aktuellen Kurses).</p>
-    </section>
+  // 5 broker
+  const brokerCard = setCard('broker', '💱', 'Broker', esc(broker().label), `${brokerSelect()}
+      <p class="muted small">Begrenzt Take Profits auf Werte, die dein Broker annimmt (Revolut: max. 150 % des aktuellen Kurses).</p>`);
 
-    <section class="set-sec">
-      <h3>🏠 Als App installieren</h3>
-      <p class="muted small">Chrome-Menü <b>⋮</b> → <b>„Zum Startbildschirm hinzufügen“</b> – dann öffnet StockRatio wie eine App.</p>
-    </section>`;
+  body.innerHTML = `<div class="set-cards">${look}${notify}${push}${history_}${brokerCard}</div>
+    <p class="set-foot muted">🏠 <b>Als App installieren:</b> Chrome-Menü ⋮ → „Zum Startbildschirm hinzufügen“.</p>`;
 }
 
 // jump to a target like "#m=pf&open=plan" or "#q=NVDA" inside the running app
@@ -3165,6 +3162,7 @@ function applyLink(target) {
 
 function openSettings() {
   const dlg = $('#settings');
+  if (!$('#notifyDot').hidden) SET_OPEN.add('hist');
   renderSettings();
   if (!dlg.open) { dlg.showModal(); history.pushState({ sr: 'settings' }, ''); }
   if (self.SRNotify) {
@@ -3218,7 +3216,7 @@ function bindSettings() {
       return;
     }
     const tp = e.target.closest('[data-theme-pick]');
-    if (tp) { setTheme(tp.dataset.themePick); return; }
+    if (tp) { setTheme(tp.dataset.themePick); renderSettings(); return; }
     const act = e.target.closest('[data-set-act]');
     if (!act) return;
     const a = act.dataset.setAct;
@@ -3240,6 +3238,10 @@ function bindSettings() {
       else prompt('Abo-Code:', code);
     }
   });
+  dlg.addEventListener('toggle', (e) => {
+    const card = e.target.closest && e.target.closest('[data-set-card]');
+    if (card && e.target === card) { if (card.open) SET_OPEN.add(card.dataset.setCard); else SET_OPEN.delete(card.dataset.setCard); }
+  }, true);
   dlg.addEventListener('change', async (e) => {
     const lg = e.target.closest('[data-logos]');
     if (lg) {
@@ -3247,15 +3249,17 @@ function bindSettings() {
       store.set(SETTINGS_KEY, SETTINGS);
       update({ resetPage: false });
       if (state.mode === 'portfolio') renderPortfolio();
+      renderSettings();
       return;
     }
+    if (e.target.closest('[data-broker]')) { setTimeout(renderSettings, 0); return; }
     const t = e.target.closest('[data-nset]');
     if (!t) return;
     const key = t.dataset.nset;
     if (key === 'enabled' && t.checked && Notification.permission !== 'granted') { await enableNotifications(); return; }
     NOTIFY[key] = t.checked;
     saveNotify();
-    if (key === 'enabled') renderSettings();
+    renderSettings();
   });
   // a tap on a notification while the app is open -> the service worker sends the target here
   if ('serviceWorker' in navigator) {
