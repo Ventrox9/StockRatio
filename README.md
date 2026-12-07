@@ -75,6 +75,12 @@ Kursentwicklung seitdem verfolgt. Drei Signal-Arten (umschaltbar):
   `archive/JJJJ-MM-TT.json` im Branch `signals` ab – Grundlage für spätere Backtests („Was hätte Score ≥ 90 vor einem Jahr
   gebracht?“).
 - Aktive Signale stehen auch in der Detailansicht einer Aktie („Signal Starker Kauf seit …“).
+- **Gegenprobe** (aufklappbar ganz unten im Tab): **alle Aktien**, nicht nur die Signale – einsortiert nach dem Score, den sie
+  an einem früheren Archivtag hatten (Kaufkandidat … Meiden), und wie sich der Kurs seitdem entwickelt hat: Anzahl, Median,
+  Ø, Anteil im Plus, S&P 500 zum Vergleich, dazu jede Aktie einzeln. Damit lässt sich prüfen, ob schlechte Scores vielleicht
+  genauso Plus gebracht hätten. Grundlage ist das Tagesarchiv (Start 7. Dezember 2026), Startpunkte: erster Archivtag und
+  ca. 1 Woche, 1/3/6 Monate und 1 Jahr zurück – die Aussagekraft wächst mit jedem Tag. Berechnet in `signals.py`
+  (`data/cohorts.json`).
 - **So entsteht es:** Nach jedem Tageslauf schreibt `stockratio/signals.py` den Verlauf fort und speichert ihn im Branch
   **`signals`** (ein Commit pro Lauf, die Historie bleibt erhalten); die Seite zeigt ihn als `data/signals.json`.
   Beim allerersten Lauf werden die „Starker Kauf“-Signale der **letzten 3 Monate rückwirkend** aus Yahoos monatlicher
@@ -84,19 +90,41 @@ Kursentwicklung seitdem verfolgt. Drei Signal-Arten (umschaltbar):
 ## CryptoRatio – Krypto-Analyse (eigene Seite)
 
 Über den Umschalter ganz oben (**StockRatio · Aktien ⇄ CryptoRatio · Krypto**) wechselst du auf eine komplett eigene Seite
-(`/crypto/`) für Kryptowährungen – gleiche Farbschemata, eigene Daten.
+(`/crypto/`) für Kryptowährungen – gleiche Farbschemata, eigene Daten. Drei Tabs: **Übersicht · Signale · Analyse**.
 
-- **Marktüberblick:** gesamte Marktkapitalisierung (24 h), Bitcoin-Dominanz, **Fear & Greed Index** mit 30-Tage-Verlauf,
-  **Altcoin-Saison-Index** (wie viele der 50 größten Coins Bitcoin in 90 Tagen geschlagen haben) und **Marktbreite**
-  (Anteil der Top 100 über ihrer 200-Tage-Linie).
-- **Die Großen:** Bitcoin, Ethereum, Solana und XRP als eigene Karten mit Live-Kurs, 7-Tage-Verlauf, Trend, RSI, Abstand zur
-  200-Tage-Linie und zum Allzeithoch, Momentum-Rang.
-- **Alle Coins (Top 250):** Suche, Schnellfilter (Favoriten, Aufwärtstrend, überverkauft/überkauft, stärker als BTC,
-  Top-Momentum, nahe Allzeithoch), Sortierung, Favoriten ★. Stablecoins und Wrapped-Token sind ausgeblendet (zuschaltbar).
+**Übersicht**
+- **Marktüberblick:** gesamte Marktkapitalisierung (24 h), Bitcoin-Dominanz, **Fear & Greed Index** mit 30-Tage-Verlauf und
+  **Altcoin-Saison-Index** (wie viele der 50 größten Coins Bitcoin in 90 Tagen geschlagen haben).
+- **Die Großen:** Bitcoin, Ethereum, Solana und XRP als eigene Karten mit Live-Kurs, Krypto-Score, 7-Tage-Verlauf, Trend,
+  RSI, Abstand zur 200-Tage-Linie, Momentum-Rang und 30 Tagen.
+- **Alle Coins (Top 250):** Suche, Schnellfilter (Favoriten, Kaufkandidaten, Aufwärtstrend, überverkauft, Top 20),
+  Sortierung (u. a. Score, Momentum, vs. Bitcoin, Allzeithoch, Volatilität), Favoriten ★. Stablecoins und Wrapped-Token
+  sind ausgeblendet (zuschaltbar).
+
+**Signale** – Paper-Trading wie bei den Aktien
+- Zwei Signale: **Krypto-Score ≥ 75** (Kaufkandidat) und **Aufwärtstrend** (Kurs und 50-Tage-Linie über der 200-Tage-Linie).
+  Entschieden wird einmal täglich mit dem Tagesschluss (UTC); Einstieg = Schlusskurs des Signal-Tags. Neue Coins kommen
+  automatisch dazu, ein Signal endet am ersten Tag ohne Signal (kommt es binnen 7 Tagen zurück, läuft es weiter).
+- Je Signal: Startdatum, **wie lange der Coin schon dabei ist**, Einstieg → Live-Kurs, **Entwicklung seit Signal in %**,
+  Max. ↑/↓, **vs. Bitcoin**, Entwicklung nach 1 W/1 M/3 M/6 M, Score damals und heute. Oben die Auswertung nach Haltedauer
+  (im Plus, Ø, Median, vs. Bitcoin, Anzahl Starttage) – wie bei den Aktien.
+- Weil der Score nur Tageskurse braucht, wurden die **90 Tage vor dem Start rückwirkend** berechnet („rückwirkend“
+  markiert; nur Coins, die heute zu den Top 250 gehören – diese Werte sind daher eher zu gut). Coins, die schon vor diesen
+  90 Tagen im Signal waren, zählen erst ab ihrem nächsten Einstieg.
+- **Gegenprobe** (aufklappbar ganz unten): **alle Coins** nach ihrem Score vor 1 Woche, 1/3/6 Monaten und 1 Jahr und ihre
+  Entwicklung seitdem (Median mit Balken, Ø, Anteil im Plus, Bitcoin zum Vergleich, jeder Coin einzeln) – plus ein
+  **Langzeit-Test**: jede Woche seit 2023 alle Coins nach Score einsortiert und 30 bzw. 90 Tage gehalten. Ergebnis bisher:
+  über 30/90 Tage lagen gute und schlechte Scores nah beieinander – der Score wirkt vor allem kurzfristig (1 Woche).
+- Gespeichert im Branch **`crypto-signals`** (`signals.json` mit Verlauf, `cohorts.json`; ein Commit pro neuem Tag),
+  berechnet von `stockratio/crypto_signals.py` im Workflow „Krypto-Kennzahlen aktualisieren“.
+
+**Analyse**
+- **Marktlage:** Bitcoin-Zyklus (Mayer-Multiple, 200-Wochen-Linie, Pi-Cycle), **Marktbreite** (Anteil der Top 100 über
+  ihrer 200-Tage-Linie) und Zahl der Kaufkandidaten.
 - **Krypto-Score 0–100** (Kaufkandidat · Positiv · Neutral · Negativ · Meiden) = 70 % kurzfristiger Momentum-Rang
   (Entwicklung über 14/21/30 Tage im Vergleich zu allen Coins) + 30 % Trend (200-Tage-Linie). Genau diese Kombination wird
   bei jedem Lauf an der Kurshistorie aller Coins mit Binance-Daten getestet.
-- **„Was hat sich bewährt?“** – Auswertungen statt Meinungen, jeweils neu berechnet:
+- **„Was hat sich bewährt?“** (Tab Analyse) – Auswertungen statt Meinungen, jeweils neu berechnet:
   - *Score-Test:* jede Woche alle Coins nach Score sortiert – stärkste 20 % gegen schwächste 20 % (seit 2019/2023).
   - *Trendfolge:* nur investiert über der 200-Tage-Linie gegen „immer halten“ – je Coin seit Handelsbeginn auf Binance (ab 2017).
   - *Klassische Kaufsignale* (RSI unter 30, Kurs über 200-Tage-Linie, Golden Cross, Mayer-Multiple unter 0,8): wie oft
@@ -104,12 +132,12 @@ Kursentwicklung seitdem verfolgt. Drei Signal-Arten (umschaltbar):
   - *Fear & Greed:* Bitcoins Entwicklung nach jeder Stimmungslage seit 2018.
   - Ehrlich gekennzeichnet: ohne Gebühren und nur mit Coins, die heute noch unter den Top 250 sind – die absoluten Zahlen
     sind deshalb zu hoch, aussagekräftig ist der Abstand.
-- **Bitcoin-Zyklus:** Mayer-Multiple (Kurs ÷ 200-Tage-Linie, mit Einordnung in die Geschichte), Abstand zur
-  200-Wochen-Linie, Pi-Cycle-Top-Signal.
+- Erklärungen zu Trend, RSI, Score, Mayer-Multiple, Fear & Greed und den Datenquellen.
 - **Detailansicht:** Chart (1 T · 7 T · 1 M · 3 M · 1 J · Max) mit 50- und 200-Tage-Linie, Fadenkreuz, regelbasierte
   **Einordnung** (Trend, RSI, Momentum, Stärke gegenüber Bitcoin, Allzeithoch, Schwankung, noch nicht freigegebene Coins,
-  Handelsvolumen), **Test an der eigenen Kurshistorie** (Trendfolge gegen Halten mit Verlaufskurve, was nach den
-  Kaufsignalen bei genau diesem Coin passierte, Mayer-Multiple), Kursentwicklung, Technik- und Marktdaten. Preise in **$ oder €** (Knopf oben).
+  Handelsvolumen), aktive Signale des Coins, aufklappbar der **Test an der eigenen Kurshistorie** (Trendfolge gegen Halten
+  mit Verlaufskurve, was nach den Kaufsignalen bei genau diesem Coin passierte, Mayer-Multiple) und **alle Kennzahlen**
+  (Kursentwicklung, Technik, Markt). Preise in **$ oder €** (Knopf oben).
 - **Daten:** Kurse live im Browser von **Binance** (alle 15 s) und **CoinGecko** (alle 2 Min.), Stimmung von alternative.me.
   Trend, RSI, Volatilität, Momentum und Altcoin-Saison berechnet `stockratio/crypto.py` alle 2 Stunden (Workflow
   „Krypto-Kennzahlen aktualisieren“) aus bis zu 1.000 Tageskursen und legt sie im Branch **`crypto-data`** ab; die Seite
@@ -234,6 +262,7 @@ stockratio/
   signals.py    Signal-Verlauf und Tagesarchiv (Branch signals)
   crypto.py     CryptoRatio-Kennzahlen (Branch crypto-data)
   crypto_analysis.py  Backtests und Signal-Statistiken für CryptoRatio
+  crypto_signals.py   Krypto-Signal-Tracking und Gegenprobe (Branch crypto-signals)
 data/
   universe.csv  Aktuelle Aktienliste (Fallback, falls eine Quelle ausfällt)
   isin_map.json Cache ISIN -> Yahoo-Ticker

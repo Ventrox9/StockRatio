@@ -261,6 +261,34 @@
         </div>
       </section>
 
+      <div class="sg-list" id="sgList"></div>
+      <button class="btn more" id="sgMore" hidden></button>
+      <p class="empty" id="sgEmpty" hidden></p>
+      <details class="sg-help card">
+        <summary>So funktioniert das Signal-Tracking</summary>
+        <ul>
+          <li><b>Score ≥ 95:</b> StockRatio-Score von mindestens 95 (attraktiver als 95 % aller Aktien).</li>
+          <li><b>Starker Kauf:</b> Analysten-Konsens „Starker Kauf“ (Ø ≤ 1,5, mindestens 3 Analysten).</li>
+          <li><b>Starkes Kaufsignal:</b> Score ≥ 90, Analysten mindestens „Kaufen“ (≥ 5 Analysten) und keine teure Bewertung –
+            dieselbe Regel wie bei den Benachrichtigungen.</li>
+          <li>Ein Signal <b>beginnt</b> am ersten Tag, an dem es auftritt (Einstieg = Schlusskurs dieses Tages), und <b>endet</b> am
+            ersten Tag ohne Signal. Kommt es innerhalb von 7 Tagen zurück, läuft es weiter. Die Entwicklung wird auch nach dem Ende
+            weiter gemessen – entscheidend ist, was <i>nach</i> dem Signal passiert ist.</li>
+          <li><b>Max. ↑ / Max. ↓:</b> höchster und tiefster Schlusskurs seit dem Signal. <b>vs. S&amp;P 500:</b> Entwicklung minus die des
+            S&amp;P 500 im selben Zeitraum (in Heimatwährung der Aktie).</li>
+          <li><b>Je älter, desto aussagekräftiger:</b> Die Auswertung oben zählt nur Signale, die die jeweilige Haltedauer schon erreicht
+            haben – nach 1 Woche, 1 Monat, 3 und 6 Monaten. „Im Plus“ = Kurs nach dieser Zeit höher als beim Signal.</li>
+          <li id="sgSinceNote"></li>
+        </ul>
+      </details>
+      <details class="gp card" id="gp">
+        <summary><span>Gegenprobe: Hätten auch schlechte Scores Gewinn gebracht?</span><small class="muted">alle Aktien, nicht nur die Signale</small></summary>
+        <div class="gp-body" id="gpBody"><p class="muted">Lädt …</p></div>
+      </details>
+      <p class="disclaimer"><b>Keine Anlageberatung.</b> Vergangene Signale sagen nichts Sicheres über künftige Kurse. Dividenden,
+        Gebühren und Steuern sind nicht berücksichtigt.</p>
+    </section>
+
     <section class="explain" id="erklaerung">
       <h2>So liest du die Tabelle</h2>
       <div class="explain-grid">
@@ -306,29 +334,6 @@
         </details>
       </div>
       <p class="disclaimer"><b>Keine Anlageberatung.</b> Die Daten stammen von Yahoo Finance, werden einmal täglich aktualisiert und können fehlerhaft oder unvollständig sein. Score und Signal sind eine rein quantitative Einordnung auf Basis von Vergangenheitsdaten und Analystenschätzungen – sie sagen keine Kurse voraus. Prüfe jede Aktie selbst, bevor du investierst.</p>
-    </section>
-      <div class="sg-list" id="sgList"></div>
-      <button class="btn more" id="sgMore" hidden></button>
-      <p class="empty" id="sgEmpty" hidden></p>
-      <details class="sg-help card">
-        <summary>So funktioniert das Signal-Tracking</summary>
-        <ul>
-          <li><b>Score ≥ 95:</b> StockRatio-Score von mindestens 95 (attraktiver als 95 % aller Aktien).</li>
-          <li><b>Starker Kauf:</b> Analysten-Konsens „Starker Kauf“ (Ø ≤ 1,5, mindestens 3 Analysten).</li>
-          <li><b>Starkes Kaufsignal:</b> Score ≥ 90, Analysten mindestens „Kaufen“ (≥ 5 Analysten) und keine teure Bewertung –
-            dieselbe Regel wie bei den Benachrichtigungen.</li>
-          <li>Ein Signal <b>beginnt</b> am ersten Tag, an dem es auftritt (Einstieg = Schlusskurs dieses Tages), und <b>endet</b> am
-            ersten Tag ohne Signal. Kommt es innerhalb von 7 Tagen zurück, läuft es weiter. Die Entwicklung wird auch nach dem Ende
-            weiter gemessen – entscheidend ist, was <i>nach</i> dem Signal passiert ist.</li>
-          <li><b>Max. ↑ / Max. ↓:</b> höchster und tiefster Schlusskurs seit dem Signal. <b>vs. S&amp;P 500:</b> Entwicklung minus die des
-            S&amp;P 500 im selben Zeitraum (in Heimatwährung der Aktie).</li>
-          <li><b>Je älter, desto aussagekräftiger:</b> Die Auswertung oben zählt nur Signale, die die jeweilige Haltedauer schon erreicht
-            haben – nach 1 Woche, 1 Monat, 3 und 6 Monaten. „Im Plus“ = Kurs nach dieser Zeit höher als beim Signal.</li>
-          <li id="sgSinceNote"></li>
-        </ul>
-      </details>
-      <p class="disclaimer"><b>Keine Anlageberatung.</b> Vergangene Signale sagen nichts Sicheres über künftige Kurse. Dividenden,
-        Gebühren und Steuern sind nicht berücksichtigt.</p>
     </section>
   </main>
 

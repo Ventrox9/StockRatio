@@ -234,7 +234,8 @@ def analysis(hist: list[tuple[str, float]], price: float, curves: bool) -> dict:
 
 # ------------------------------------------------------------------ main
 
-def build(top: int = 250) -> dict:
+def build(top: int = 250, extra: dict | None = None) -> dict:
+    """extra (optional) receives the daily histories and their sources for the signal tracking."""
     started = time.monotonic()
     markets = coingecko_markets(top)
     log.info("CoinGecko: %d coins", len(markets))
@@ -352,6 +353,8 @@ def build(top: int = 250) -> dict:
         except Exception as exc:
             log.warning("Fear & Greed history not available: %s", exc)
 
+    if extra is not None:
+        extra.update(histories=histories, sources=sources)
     log.info("done in %.0fs", time.monotonic() - started)
     return {
         "t": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -363,9 +366,12 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=Path("crypto-data/coins.json"))
     parser.add_argument("--top", type=int, default=250)
+    parser.add_argument("--signals", type=Path, default=None,
+                        help="directory of the branch crypto-signals (signal tracking + cross-check)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    data = build(args.top)
+    extra: dict = {}
+    data = build(args.top, extra)
     with_hist = sum(1 for c in data["coins"] if "ma50" in c)
     if with_hist < len(data["coins"]) * 0.3:
         log.error("only %d of %d coins with price history – nothing is published", with_hist, len(data["coins"]))
@@ -374,6 +380,12 @@ def main() -> int:
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     args.out.write_text(text, encoding="utf-8")
     log.info("wrote %d coins (%d with indicators, %.0f KB)", len(data["coins"]), with_hist, len(text) / 1024)
+    if args.signals:
+        from . import crypto_signals
+        try:  # a problem here must not stop the coin data
+            crypto_signals.write(args.signals, extra["histories"], data["coins"], extra["sources"])
+        except Exception:
+            log.exception("crypto signals failed")
     return 0
 
 

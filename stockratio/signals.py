@@ -250,9 +250,69 @@ def snapshot(stocks: list[dict], day: date) -> dict:
     return {"day": day.isoformat(), "columns": ARCHIVE_COLUMNS, "rows": rows}
 
 
+# ------------------------------------------------------------------ cross-check of all score bands
+
+BANDS = [("strong", 90, "Kaufkandidat"), ("pos", 70, "Positiv"), ("neu", 30, "Neutral"),
+         ("neg", 10, "Negativ"), ("avoid", 0, "Meiden")]  # = LABELS in scoring.py
+COHORT_DAYS = (7, 30, 90, 180, 365)
+
+
+def _band_stats(rets: list[float]) -> list:
+    """[number of stocks, average, median, share in plus]"""
+    if not rets:
+        return [0, None, None, None]
+    s = sorted(rets)
+    mid = len(s) // 2
+    med = s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+    return [len(s), round(sum(s) / len(s), 4), round(med, 4), round(sum(r > 0 for r in s) / len(s), 3)]
+
+
+def cohorts(archive: Path, stocks: list[dict], today: date,
+            sp: list[tuple[str, float]] | None = None) -> dict:
+    """Cross-check: *all* stocks grouped by the score they had on an earlier day of the archive and their
+    return since then (current price, same currency) – do good scores really beat bad ones?
+    Start days: the first archive day and the archive day closest to 7/30/90/180/365 days ago."""
+    files = sorted(archive.glob("*.json")) if archive and archive.exists() else []
+    days = [f.stem for f in files if f.stem < today.isoformat()]
+    picks = []
+    if days:
+        picks.append(days[0])
+        for h in COHORT_DAYS:
+            target = (today - timedelta(days=h)).isoformat()
+            older = [d for d in days if d <= target]
+            if older:
+                picks.append(older[-1])
+    now = {s["s"]: s for s in stocks if s.get("px") and not s.get("stale")}
+    sp_now = sp[-1][1] if sp else None
+    out = []
+    for day in sorted(set(picks), reverse=True):
+        snap = json.loads((archive / f"{day}.json").read_text(encoding="utf-8"))
+        col = {c: i for i, c in enumerate(snap["columns"])}
+        rows = []
+        for r in snap["rows"]:
+            sym, sc, px, cur = r[col["s"]], r[col["score"]], r[col["px"]], r[col["cur"]]
+            s = now.get(sym)
+            if sc is None or not px or not s or s.get("cur") != cur:
+                continue
+            rows.append([sym, round(sc), round(s["px"] / px - 1, 4)])
+        if not rows:
+            continue
+        rows.sort(key=lambda r: -r[1])
+        sp0 = _on_or_before(sp, day) if sp else None
+        band = lambda v: next(k for k, lo, _ in BANDS if v >= lo)  # noqa: E731
+        out.append({
+            "d": day, "age": (today - date.fromisoformat(day)).days, "first": day == days[0],
+            "sp": round(sp_now / sp0 - 1, 4) if sp0 and sp_now else None, "rows": rows,
+            "all": _band_stats([r[2] for r in rows]),
+            "bands": {k: _band_stats([r[2] for r in rows if band(r[1]) == k]) for k, _, _ in BANDS},
+        })
+    return {"day": today.isoformat(), "start": days[0] if days else today.isoformat(),
+            "bands": [[k, lo, name] for k, lo, name in BANDS], "cohorts": out}
+
+
 # ------------------------------------------------------------------ main
 
-def run(state: dict, stocks: list[dict], today: date, history=fetch_history) -> dict:
+def run(state: dict, stocks: list[dict], today: date, history=fetch_history, keep: dict | None = None) -> dict:
     state.setdefault("e", [])
     if not state.get("since"):
         state["since"] = today.isoformat()
@@ -270,6 +330,8 @@ def run(state: dict, stocks: list[dict], today: date, history=fetch_history) -> 
         update_prices(state, hist, today)
         if hist.get(INDEX):
             state["sp"] = {"d": hist[INDEX][-1][0], "c": hist[INDEX][-1][1]}
+            if keep is not None:
+                keep["sp"] = hist[INDEX]
     except Exception as exc:  # prices are refreshed on the next run
         log.warning("price history not available: %s", exc)
 
@@ -286,19 +348,30 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=Path("site/data/signals.json"))
     parser.add_argument("--archive", type=Path, default=None,
                         help="directory for the daily snapshot (archive/YYYY-MM-DD.json)")
+    parser.add_argument("--cohorts", type=Path, default=None,
+                        help="cross-check of all score bands from the archive (e.g. site/data/cohorts.json)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     stocks = json.loads(args.stocks.read_text(encoding="utf-8")).get("stocks", [])
     state = json.loads(args.state.read_text(encoding="utf-8")) if args.state.exists() else {}
     today = market_day()
-    state = run(state, stocks, today)
+    keep: dict = {}
+    state = run(state, stocks, today, keep=keep)
     if args.archive:
         snap = snapshot(stocks, today)
         path = args.archive / f"{today.isoformat()}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(snap, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         log.info("archived %d stocks to %s", len(snap["rows"]), path)
+    if args.cohorts and args.archive:
+        try:
+            co = cohorts(args.archive, stocks, today, keep.get("sp"))
+            args.cohorts.parent.mkdir(parents=True, exist_ok=True)
+            args.cohorts.write_text(json.dumps(co, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            log.info("cross-check: %d start days", len(co["cohorts"]))
+        except Exception:
+            log.exception("cross-check failed")
     text = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
     for path in (args.state, args.out):
         path.parent.mkdir(parents=True, exist_ok=True)

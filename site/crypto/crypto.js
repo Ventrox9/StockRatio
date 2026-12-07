@@ -246,6 +246,10 @@ async function init() {
   S.coins.forEach(derive);
   renderAll();
   openFromHash();
+  loadSignals().then(() => {
+    if (MODE === 'signals') renderSignals();
+    if ($('#detail').open && DETAIL.id) renderDetailLive();
+  });
   await discoverPairs();
   refreshBinance();
   if (!S.metaT) localMetrics(S.core.map((id) => S.byId[id]).filter(Boolean));
@@ -528,6 +532,15 @@ function renderMarket() {
     tiles.push(`<div class="cr-tile"><small>Altcoin-Saison-Index</small><b>${v} <em>${lab}</em></b>
       <span class="muted">${Math.round((v / 100) * (S.altN || 50))} von ${S.altN || 50} großen Coins schlagen BTC (90 T)</span></div>`);
   }
+  box.innerHTML = tiles.join('');
+  renderMarketMore();
+}
+
+// analysis tab: Bitcoin cycle and market breadth
+function renderMarketMore() {
+  const box = $('#marketMore');
+  if (!box) return;
+  const tiles = [];
   const cyc = (S.market || {}).btc, btcC = S.byId.bitcoin;
   if (btcC && isNum(btcC.px) && isNum(btcC.ma200)) {
     const may = btcC.px / btcC.ma200;
@@ -542,7 +555,12 @@ function renderMarket() {
     tiles.push(`<div class="cr-tile"><small>Marktbreite</small><b>${NF[0].format(b.share * 100)} % <em>${lab}</em></b>
       <span class="muted">der Top ${b.n} über der 200-Tage-Linie</span></div>`);
   }
-  box.innerHTML = tiles.join('');
+  const cands = S.coins.filter((c) => isNum(c.score) && c.score >= 75).length;
+  if (S.coins.some((c) => isNum(c.score))) {
+    tiles.push(`<div class="cr-tile"><small>Kaufkandidaten heute</small><b>${cands} <em>Score ≥ 75</em></b>
+      <span class="muted">Verlauf unter <a href="#m=sig">Signale</a></span></div>`);
+  }
+  box.innerHTML = tiles.join('') || '<div class="cr-tile load"><small>Marktlage</small><b>…</b><span class="muted">lädt</span></div>';
 }
 
 /* ---------------------------------------------------------------- evidence: what worked in the past */
@@ -687,7 +705,9 @@ function historyTestHtml(c) {
       ? `niedriger als an ${winPct(1 - c.may.p)} aller Tage seit ${yearOf(c.since)}`
       : `höher als an ${winPct(c.may.p)} aller Tage seit ${yearOf(c.since)}`} (Spanne ${NF[2].format(c.may.lo)} bis ${NF[2].format(c.may.hi)}).</p>`);
   }
-  return `<section class="card full ht"><h3>Test an der eigenen Kurshistorie</h3><div class="ht-grid">${parts.join('')}</div></section>`;
+  return `<details class="card full ht d-fold" data-fold="ht"${DETAIL.open.has('ht') ? ' open' : ''}>
+    <summary><h3>Test an der eigenen Kurshistorie</h3><small class="muted">Trendfolge, Kaufsignale, Mayer-Multiple</small></summary>
+    <div class="ht-grid">${parts.join('')}</div></details>`;
 }
 
 /* ---------------------------------------------------------------- rendering: core coins */
@@ -713,10 +733,8 @@ function coreCard(c) {
     <dl class="cr-kv">
       <div><dt>RSI 14</dt><dd>${rsiBadge(c.rsiL)}</dd></div>
       <div><dt>vs. 200-T-Linie</dt><dd>${pct(c.dMa200)}</dd></div>
-      <div><dt>vom Allzeithoch</dt><dd>${pct(c.dAth, 0)}</dd></div>
-      <div><dt>30 Tage</dt><dd>${pctP(c.c30)}</dd></div>
-      <div><dt>1 Jahr</dt><dd>${pctP(c.c1y, 0)}</dd></div>
       <div><dt>Momentum-Rang</dt><dd>${momBadge(c.mom)}</dd></div>
+      <div><dt>30 Tage</dt><dd>${pctP(c.c30)}</dd></div>
     </dl>
   </article>`;
 }
@@ -757,15 +775,12 @@ const favBtn = (c, on) => `<button class="cr-fav" type="button" data-fav="${esc(
 const CHIPS = [
   ['all', 'Alle', () => true],
   ['fav', '★ Favoriten', (c) => FAVS.has(c.id)],
-  ['buy', 'Kaufkandidaten (Score ≥ 75)', (c) => isNum(c.score) && c.score >= 75],
+  ['buy', 'Kaufkandidaten', (c) => isNum(c.score) && c.score >= 75],
   ['up', 'Aufwärtstrend', (c) => c.trendL === 'up' || c.trendL === 'recovery'],
   ['oversold', 'Überverkauft (RSI < 30)', (c) => isNum(c.rsiL) && c.rsiL < 30],
-  ['overbought', 'Überkauft (RSI > 70)', (c) => isNum(c.rsiL) && c.rsiL > 70],
-  ['btc', 'Stärker als BTC (90 T)', (c) => isNum(c.rb90) && c.rb90 > 0 && c.id !== 'bitcoin'],
-  ['mom', 'Top-Momentum', (c) => isNum(c.mom) && c.mom >= 75],
-  ['ath', 'Nahe Allzeithoch', (c) => isNum(c.dAth) && c.dAth > -0.2],
   ['top20', 'Top 20', (c) => isNum(c.rank) && c.rank <= 20],
 ];
+if (!CHIPS.some((x) => x[0] === UI.chip)) UI.chip = 'all';
 const SORTS = [
   ['mcap', 'Marktkapitalisierung', (c) => c.mcap, -1],
   ['score', 'Krypto-Score', (c) => c.score, -1],
@@ -809,23 +824,21 @@ function rowHtml(c) {
     <span class="c-24 num">${pctP(c.c24)}</span>
     <span class="c-7 num">${pctP(c.c7)}</span>
     <span class="c-30 num">${pctP(c.c30)}</span>
-    <span class="c-1y num">${pctP(c.c1y, 0)}</span>
     <span class="c-spark">${miniLine(sparkWithLive(c), 100, 28)}</span>
     <span class="c-trend">${trendBadge(c.trendL, true)}</span>
     <span class="c-score num">${scorePill(c.score)}</span>
     <span class="c-rsi num">${rsiBadge(c.rsiL)}</span>
     <span class="c-mom num">${momBadge(c.mom)}</span>
-    <span class="c-ath num">${pct(c.dAth, 0)}</span>
     <span class="c-mcap num">${big(c.mcap)}</span>
     <span class="c-fav">${favBtn(c, fav)}</span>
-    <span class="c-mob"><span>Score ${scorePill(c.score, true)}</span>${trendBadge(c.trendL, true)}<span>RSI ${rsiBadge(c.rsiL)}</span><span>7 T ${pctP(c.c7)}</span><span>Mom. ${momBadge(c.mom)}</span></span>
+    <span class="c-mob"><span>Score ${scorePill(c.score, true)}</span>${trendBadge(c.trendL, true)}<span>RSI ${rsiBadge(c.rsiL)}</span><span>7 T ${pctP(c.c7)}</span></span>
   </div>`;
 }
 const LIST_HEAD = `<div class="cr-row cr-head" aria-hidden="true">
   <span class="c-rank">#</span><span class="c-name">Coin</span><span class="c-px num">Kurs</span><span class="c-24 num">24 h</span>
-  <span class="c-7 num">7 T</span><span class="c-30 num">30 T</span><span class="c-1y num">1 J</span><span class="c-spark">7 Tage</span>
+  <span class="c-7 num">7 T</span><span class="c-30 num">30 T</span><span class="c-spark">7 Tage</span>
   <span class="c-trend">Trend</span><span class="c-score num" title="Krypto-Score 0–100">Score</span><span class="c-rsi num" title="RSI 14 Tage">RSI</span><span class="c-mom num" title="Momentum-Rang 0–100">Mom.</span>
-  <span class="c-ath num">vom ATH</span><span class="c-mcap num">Marktkap.</span><span class="c-fav"></span></div>`;
+  <span class="c-mcap num">Marktkap.</span><span class="c-fav"></span></div>`;
 
 function renderChips(base) {
   $('#chips').innerHTML = CHIPS.map(([id, label, fn]) => {
@@ -860,15 +873,327 @@ function doRender(live) {
   renderMeta();
   renderMarket();
   renderCore();
-  renderEvidence();
+  if (!live) renderEvidence();
   // keep the list stable while the user hovers/focuses it
   if (!live || !document.querySelector('.cr-list:hover')) renderList();
+  if (MODE === 'signals' && SIG.data && !document.querySelector('#sgList:hover, #gp:hover')) paintSignals();
   if ($('#detail').open && DETAIL.id) renderDetailLive();
+}
+
+/* ---------------------------------------------------------------- signal tracking */
+// Branch crypto-signals, written by stockratio/crypto_signals.py once per completed day (UTC): one episode per
+// coin and signal (start, entry close, end, highest/lowest close, returns after 7/30/90/180 days and Bitcoin
+// over the same days). "Seit Signal" uses the live price.
+const SIG_KEY = 'cryptoratio.signals.ui.v1';
+const SIG_KINDS = [['buy', 'Score ≥ 75'], ['up', 'Aufwärtstrend']];
+const sigKindName = (k) => (SIG_KINDS.find((x) => x[0] === k) || [, k])[1];
+const SIG_HORIZONS = [['7', '1 Woche', '1 W'], ['30', '1 Monat', '1 M'], ['90', '3 Monaten', '3 M'], ['180', '6 Monaten', '6 M']];
+const SIG_MIN_DAYS = 10; // fewer distinct start days -> one market phase, not many independent tries
+const SIG = Object.assign({ kind: 'buy', status: 'open', sort: 'new' }, store.get(SIG_KEY, {}),
+  { data: null, loading: null, shown: 30, error: null });
+const saveSig = () => store.set(SIG_KEY, { kind: SIG.kind, status: SIG.status, sort: SIG.sort });
+const shortDate = (iso) => { const [y, m, d] = iso.split('-'); return `${d}.${m}.${y.slice(2)}`; };
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400e3);
+const dayWord = (n) => (n === 1 ? '1 Tag' : `${NF[0].format(n)} Tagen`);
+
+function sigUrls(file) {
+  const { owner, repo } = repoInfo();
+  const urls = [`https://raw.githubusercontent.com/${owner}/${repo}/crypto-signals/${file}?t=${Math.floor(Date.now() / 600000)}`];
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') urls.unshift(`data/${file}`);
+  return urls;
+}
+async function loadFirst(urls) {
+  for (const url of urls) {
+    try { return await getJson(url, 20000); } catch { /* next source */ }
+  }
+  return null;
+}
+async function loadSignals() {
+  if (SIG.data) return SIG.data;
+  if (!SIG.loading) {
+    SIG.loading = loadFirst(sigUrls('signals.json')).then((d) => {
+      if (d && Array.isArray(d.e)) SIG.data = d;
+      else SIG.error = 'Noch keine Signal-Daten – sie entstehen beim nächsten Lauf des Workflows „Krypto-Kennzahlen aktualisieren“ (alle 2 Stunden).';
+      return SIG.data;
+    }).finally(() => { SIG.loading = null; });
+  }
+  return SIG.loading;
+}
+const activeSignals = (id) => (SIG.data ? SIG.data.e.filter((e) => e.c === id && !e.d1) : []);
+
+function sigRow(e) {
+  const c = S.byId[e.c];
+  const px = c && isNum(c.px) ? c.px : e.last;
+  const ret = isNum(px) && e.p0 ? px / e.p0 - 1 : null;
+  const btc = S.byId.bitcoin;
+  const bNow = btc && isNum(btc.px) ? btc.px : SIG.data && SIG.data.btc ? SIG.data.btc.c : null;
+  const bRet = isNum(bNow) && e.b0 ? bNow / e.b0 - 1 : null;
+  const hi = isNum(e.hi) ? [e.hi, ret].filter(isNum) : [];
+  const lo = isNum(e.lo) ? [e.lo, ret].filter(isNum) : [];
+  const today = todayIso();
+  return {
+    e, c, px, ret, bRet,
+    ex: isNum(ret) && isNum(bRet) ? ret - bRet : null,
+    hi: hi.length ? Math.max(...hi) : null,
+    lo: lo.length ? Math.min(...lo) : null,
+    end: e.d1 && e.p1 && e.p0 ? e.p1 / e.p0 - 1 : null,
+    age: daysBetween(e.d0, today),
+    dur: daysBetween(e.d0, e.d1 || today), // how long the coin carried / carries the signal
+  };
+}
+
+const median = (arr) => {
+  const s = arr.slice().sort((a, b) => a - b);
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+
+function sigStatsHtml(rows) {
+  const tiles = SIG_HORIZONS.map(([h, label]) => {
+    const done = rows.filter((r) => isNum(r.e.r[h]));
+    if (!done.length) {
+      const first = rows.map((r) => r.e.d0).sort()[0];
+      const when = first ? new Date(Date.parse(first) + Number(h) * 86400e3) : null;
+      return `<div class="sg-tile empty"><small>Nach ${label}</small><b>–</b>
+        <span class="muted">${when && when > new Date() ? `erste Werte ab ${when.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}` : 'noch zu früh'}</span></div>`;
+    }
+    const rs = done.map((r) => r.e.r[h]);
+    const win = rs.filter((v) => v > 0).length / rs.length;
+    const avg = rs.reduce((a, b) => a + b, 0) / rs.length;
+    const days = new Set(done.map((r) => r.e.d0)).size;
+    const weak = days < SIG_MIN_DAYS;
+    const ex = done.filter((r) => isNum(r.e.rb[h])).map((r) => r.e.r[h] - r.e.rb[h]);
+    const exAvg = ex.length ? ex.reduce((a, b) => a + b, 0) / ex.length : null;
+    const beat = ex.length ? ex.filter((v) => v > 0).length / ex.length : null;
+    return `<div class="sg-tile${weak ? ' weak' : ''}"><small>Nach ${label}</small>
+      <b class="${win >= 0.5 ? 'up' : 'down'}">${NF[0].format(win * 100)} % <span>im Plus</span></b>
+      <span>Ø ${pct(avg, 1)} · Median ${pct(median(rs), 1)}</span>
+      <span>vs. Bitcoin Ø ${pct(exAvg, 1)}${beat !== null ? ` · ${NF[0].format(beat * 100)} % besser` : ''}</span>
+      <span class="muted">${done.length} Signal${done.length === 1 ? '' : 'e'} aus ${days} Starttag${days === 1 ? '' : 'en'}</span>
+      ${weak ? `<span class="sg-weak" title="Die Signale begannen an wenigen Tagen und erlebten dieselbe Marktphase. Aussagekräftig wird es ab etwa ${SIG_MIN_DAYS} verschiedenen Starttagen.">⚠ noch wenig aussagekräftig</span>` : ''}</div>`;
+  }).join('');
+  const open = rows.filter((r) => !r.e.d1 && isNum(r.ret));
+  const openAvg = open.length ? open.reduce((a, r) => a + r.ret, 0) / open.length : null;
+  const openEx = open.filter((r) => isNum(r.ex));
+  const openExAvg = openEx.length ? openEx.reduce((a, r) => a + r.ex, 0) / openEx.length : null;
+  const durAvg = open.length ? open.reduce((a, r) => a + r.dur, 0) / open.length : null;
+  return `<div class="sg-now card">
+      <div><small>Aktiv</small><b>${open.length}</b><span class="muted">von ${rows.length} Signalen</span></div>
+      <div><small>Ø aktive Signale</small><b>${pct(openAvg, 1)}</b><span class="muted">vs. Bitcoin ${pct(openExAvg, 1)}</span></div>
+      <div><small>Ø dabei seit</small><b>${isNum(durAvg) ? `${NF[0].format(durAvg)} T` : '–'}</b><span class="muted">aktive Signale</span></div>
+    </div>
+    <div class="sg-tiles">${tiles}</div>`;
+}
+
+function sigItemHtml(r) {
+  const { e } = r;
+  const coin = r.c || { id: e.c, sym: e.sym, n: e.n || e.sym };
+  const status = e.d1
+    ? `<span class="sg-st off">beendet ${shortDate(e.d1)}${isNum(r.end) ? ` (${pct(r.end, 1, true, false)})` : ''}</span>`
+    : '<span class="sg-st on">aktiv</span>';
+  const horizons = SIG_HORIZONS.filter(([h]) => isNum(e.r[h])).map(([h, , short]) => `<span>${short}: ${pct(e.r[h], 1)}</span>`).join('');
+  const scoreNow = r.c && isNum(r.c.score) ? r.c.score : null;
+  const scoreTxt = isNum(e.sc0) ? `Score damals ${e.sc0} · heute ${isNum(scoreNow) ? scoreNow : '–'}` : `Score heute ${isNum(scoreNow) ? scoreNow : '–'}`;
+  const dur = e.d1 ? `war ${dayWord(r.dur)} dabei` : r.dur <= 0 ? 'seit heute dabei' : `seit ${dayWord(r.dur)} dabei`;
+  return `<article class="sg-item card" data-id="${esc(e.c)}" tabindex="0">
+    <div class="sg-top">
+      ${logo(coin, 'lg')}
+      <div class="sig-name"><span class="nm">${esc(coin.n)}</span>
+        <span class="tk"><b class="sym">${esc(coin.sym || '')}</b> · ${shortDate(e.d0)}${e.bf ? ' <span class="sg-bf" title="Aus den Tageskursen rückwirkend berechnet">rückwirkend</span>' : ''}</span></div>
+      <div class="sg-ret ${isNum(r.ret) ? (r.ret >= 0.0005 ? 'up' : r.ret <= -0.0005 ? 'down' : '') : ''}">${isNum(r.ret) ? pct(r.ret, 1, true, false) : '–'}<small>seit Signal</small></div>
+    </div>
+    <div class="sg-row"><span>${money(e.p0)} → <b>${money(r.px)}</b></span>${status}</div>
+    <dl class="sg-kv">
+      <div><dt>Max. ↑</dt><dd>${pct(r.hi, 1)}</dd></div>
+      <div><dt>Max. ↓</dt><dd>${pct(r.lo, 1)}</dd></div>
+      <div><dt>vs. Bitcoin</dt><dd>${pct(r.ex, 1)}</dd></div>
+    </dl>
+    ${horizons ? `<div class="sg-hz">${horizons}</div>` : ''}
+    <div class="sg-foot muted"><b class="sg-dur">${dur}</b> · ${scoreTxt}</div>
+  </article>`;
+}
+
+async function renderSignals() {
+  if (!SIG.data) {
+    $('#sgList').innerHTML = '';
+    $('#sgStats').innerHTML = '';
+    $('#sgEmpty').hidden = false;
+    $('#sgEmpty').textContent = 'Signale werden geladen …';
+    await loadSignals();
+    if (!SIG.data) { $('#sgEmpty').textContent = SIG.error; return; }
+    if (MODE !== 'signals') return;
+  }
+  paintSignals();
+  if ($('#gp').open) renderGp();
+}
+
+function paintSignals() {
+  const d = SIG.data;
+  const eps = d.e || [];
+  $('#sgKinds').innerHTML = SIG_KINDS.map(([k, label, sub]) => {
+    const n = eps.filter((e) => e.k === k && !e.d1).length;
+    return `<button class="chip" role="tab" data-sgkind="${k}" aria-pressed="${k === SIG.kind}">${label}${sub ? ` <span class="sub">${sub}</span>` : ''}<small>${n} aktiv</small></button>`;
+  }).join('');
+  document.querySelectorAll('#sgStatus [data-sgstatus]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.sgstatus === SIG.status)));
+  $('#sgSort').value = SIG.sort;
+  const rows = eps.filter((e) => e.k === SIG.kind).map(sigRow);
+  $('#sgStats').innerHTML = sigStatsHtml(rows);
+  let shown = rows.filter((r) => SIG.status === 'all' || (SIG.status === 'open' ? !r.e.d1 : !!r.e.d1));
+  const val = (r) => (isNum(r.ret) ? r.ret : -Infinity);
+  const sorters = {
+    new: (a, b) => b.e.d0.localeCompare(a.e.d0) || val(b) - val(a),
+    old: (a, b) => a.e.d0.localeCompare(b.e.d0) || val(b) - val(a),
+    best: (a, b) => val(b) - val(a),
+    worst: (a, b) => (isNum(a.ret) ? a.ret : Infinity) - (isNum(b.ret) ? b.ret : Infinity),
+    long: (a, b) => b.dur - a.dur || val(b) - val(a),
+  };
+  shown = shown.sort(sorters[SIG.sort] || sorters.new);
+  $('#sgCount').textContent = `${shown.length.toLocaleString('de-DE')} Signal${shown.length === 1 ? '' : 'e'}`;
+  $('#sgList').innerHTML = shown.slice(0, SIG.shown).map(sigItemHtml).join('');
+  const rest = shown.length - Math.min(SIG.shown, shown.length);
+  $('#sgMore').hidden = rest <= 0;
+  $('#sgMore').textContent = `Weitere ${Math.min(30, rest)} anzeigen (noch ${rest})`;
+  $('#sgEmpty').hidden = shown.length > 0;
+  $('#sgEmpty').textContent = SIG.status === 'open' ? 'Gerade hat kein Coin dieses Signal.' : 'Keine Signale in dieser Auswahl.';
+  $('#sgSinceNote').innerHTML = `Live erfasst seit <b>${d.since ? dateFmt(d.since) : '–'}</b>, letzter Tagesschluss ${d.day ? shortDate(d.day) : '–'}.
+    Die 90 Tage davor wurden aus den Tageskursen <b>rückwirkend</b> berechnet – nur mit Coins, die heute zu den Top 250 gehören.
+    Abgestürzte Coins fehlen dort, die rückwirkenden Werte sind deshalb eher zu gut.`;
+}
+
+function bindSignals() {
+  $('#sgKinds').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sgkind]');
+    if (!b) return;
+    SIG.kind = b.dataset.sgkind; SIG.shown = 30; saveSig(); paintSignals();
+  });
+  $('#sgStatus').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sgstatus]');
+    if (!b) return;
+    SIG.status = b.dataset.sgstatus; SIG.shown = 30; saveSig(); paintSignals();
+  });
+  $('#sgSort').addEventListener('change', (e) => { SIG.sort = e.target.value; saveSig(); paintSignals(); });
+  $('#sgMore').addEventListener('click', () => { SIG.shown += 30; paintSignals(); });
+  $('#sgList').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-id]');
+    if (card && S.byId[card.dataset.id]) openDetail(card.dataset.id);
+  });
+  $('#gpBody').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-gp-h], [data-gp-band]');
+    if (!b) return;
+    if (b.dataset.gpH) GP.h = Number(b.dataset.gpH);
+    if (b.dataset.gpBand) GP.band = b.dataset.gpBand;
+    GP.shown = 40;
+    renderGp();
+    const more = e.target.closest('[data-gp-more]');
+    if (more) { GP.shown += 1000; renderGp(); }
+  });
+  $('#gpBody').addEventListener('change', (e) => {
+    if (e.target.id === 'gpSort') { GP.sort = e.target.value; renderGp(); }
+  });
+}
+
+/* ---------------------------------------------------------------- cross-check ("Gegenprobe") */
+// cohorts.json (crypto_signals.py): *all* coins grouped by the score they had on a start day and what they did
+// since then – plus a long test over every week since 2023. Answers: does a good score really beat a bad one?
+const GP = { data: null, loading: null, h: 30, band: 'all', sort: 'score', shown: 40 };
+const GP_H = { 7: '1 Woche', 30: '1 Monat', 90: '3 Monaten', 180: '6 Monaten', 365: '1 Jahr' };
+
+async function renderGp() {
+  const box = $('#gpBody');
+  if (!GP.data) {
+    if (!GP.loading) GP.loading = loadFirst(sigUrls('cohorts.json')).then((d) => { GP.data = d || { cohorts: [] }; });
+    await GP.loading;
+  }
+  const d = GP.data;
+  if (!d.cohorts || !d.cohorts.length) {
+    box.innerHTML = '<p class="muted">Die Gegenprobe entsteht beim nächsten Lauf des Workflows „Krypto-Kennzahlen aktualisieren“.</p>';
+    return;
+  }
+  const bands = d.bands || SCORE_LABELS.map(([lo, name, k]) => [k, lo, name]);
+  const co = d.cohorts.find((x) => x.h === GP.h) || d.cohorts[0];
+  GP.h = co.h;
+  const bandName = Object.fromEntries(bands.map(([k, , name]) => [k, name]));
+  const bandOf = (v) => (bands.find(([, lo]) => v >= lo) || bands[bands.length - 1])[0];
+  const meds = bands.map(([k]) => co.bands[k]).filter((b) => b && b[0] >= 3 && isNum(b[2]));
+  const maxAbs = Math.max(0.01, ...meds.map((b) => Math.abs(b[2])));
+  const bar = (v) => (isNum(v) ? `<i class="gp-bar ${v >= 0 ? 'pos' : 'neg'}" style="--w:${Math.max(2, (Math.abs(v) / maxAbs) * 100)}%"></i>` : '');
+  const line = (label, b, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="num">${b[0]}</td>
+      <td><div class="gp-med">${bar(b[2])}<span>${pct(b[2], 1)}</span></div></td><td class="num gp-avg">${pct(b[1], 1)}</td><td class="num">${isNum(b[3]) ? NF[0].format(b[3] * 100) + ' %' : '–'}</td></tr>`;
+  const rows = bands.filter(([k]) => co.bands[k] && co.bands[k][0]).map(([k, lo, name]) => line(`<span class="cs cs-${k}">${name}</span> <small class="muted gp-lo">${lo === 0 ? `< ${bands[bands.length - 2][1]}` : `≥ ${lo}`}</small>`, co.bands[k])).join('');
+  // verdict: band with the best median (only bands with at least 3 coins)
+  const ranked = bands.filter(([k]) => co.bands[k] && co.bands[k][0] >= 3).map(([k]) => [k, co.bands[k][2]]).sort((a, b) => b[1] - a[1] || (b[0] === 'strong') - (a[0] === 'strong'));
+  // a tie within 0.2 points counts for the buy candidates
+  const sIdx = ranked.findIndex((r) => r[0] === 'strong');
+  if (sIdx > 0 && ranked[0][1] - ranked[sIdx][1] < 0.002) ranked.unshift(ranked.splice(sIdx, 1)[0]);
+  let verdict = '';
+  if (ranked.length >= 2) {
+    const [best] = ranked[0], strong = co.bands.strong, avoid = co.bands.avoid;
+    const spread = ranked[0][1] - ranked[ranked.length - 1][1];
+    if (spread < 0.03) verdict = '<p class="gp-verdict mid"><b>Kaum Unterschied:</b> Alle Score-Gruppen lagen seitdem fast gleichauf – der Markt hat alles gleich bewegt.</p>';
+    else if (best === 'strong') verdict = `<p class="gp-verdict ok">Diesmal lagen die <b>Kaufkandidaten</b> vorn.</p>`;
+    else if (best === 'avoid' || best === 'neg') verdict = `<p class="gp-verdict no">Widerspruch: Ausgerechnet Coins mit <b>schlechtem Score (${bandName[best]})</b> haben sich seitdem am besten entwickelt.</p>`;
+    else verdict = `<p class="gp-verdict mid">Am besten lief die Gruppe <b>${bandName[best]}</b> – nicht die Kaufkandidaten.</p>`;
+    if (strong && avoid && strong[0] && avoid[0] && isNum(strong[2]) && isNum(avoid[2])) {
+      verdict += `<p class="muted">Kaufkandidaten Median ${pct(strong[2], 1)} gegenüber „Meiden“ ${pct(avoid[2], 1)} – ein einzelner Starttag ist aber nur eine Momentaufnahme.</p>`;
+    }
+  }
+  // the long test
+  let typ = '';
+  const t = d.typical;
+  if (t && t['30']) {
+    const tRows = bands.filter(([k]) => t['30'][k]).map(([k, , name]) => {
+      const a = t['30'][k], b = (t['90'] || {})[k];
+      return `<tr><td><span class="cs cs-${k}">${name}</span></td><td class="num">${pct(a.avg, 1)}</td><td class="num">${NF[0].format(a.pos * 100)} %</td>
+        <td class="num">${b ? pct(b.avg, 1) : '–'}</td><td class="num">${b ? NF[0].format(b.pos * 100) + ' %' : '–'}</td></tr>`;
+    }).join('');
+    const s30 = t['30'].strong, a30 = t['30'].avoid, s90 = (t['90'] || {}).strong, a90 = (t['90'] || {}).avoid;
+    let tv = '';
+    if (s30 && a30) {
+      const lead30 = s30.avg - a30.avg, lead90 = s90 && a90 ? s90.avg - a90.avg : null;
+      tv = Math.abs(lead30) < 0.02 && (lead90 === null || Math.abs(lead90) < 0.03)
+        ? '<b>Kaum Unterschied:</b> Über 30 und 90 Tage lagen Kaufkandidaten und „Meiden“-Coins im Schnitt nah beieinander. Der Score taugt eher für kurze Zeiträume (1 Woche, siehe Analyse) als zum Liegenlassen.'
+        : lead30 > 0 ? `<b>Der Score hat geholfen:</b> Kaufkandidaten im Schnitt ${pct(lead30, 1, true, false)} besser als „Meiden“ nach 30 Tagen${lead90 !== null ? `, ${pct(lead90, 1, true, false)} nach 90 Tagen` : ''}.`
+          : `<b>Widerspruch:</b> „Meiden“-Coins waren im Schnitt ${pct(-lead30, 1, false, false)} besser als Kaufkandidaten nach 30 Tagen.`;
+    }
+    typ = `<h4>Langzeit-Test: jede Woche seit ${yearOf(t.from)} (${t.starts} Starttage)</h4>
+      <p class="muted">Jede Woche alle Coins nach ihrem damaligen Score einsortiert und 30 bzw. 90 Tage gehalten. Ø = durchschnittliche Rendite der Gruppe, im Plus = Anteil der einzelnen Coins mit Gewinn.</p>
+      <div class="gp-scroll"><table class="gp-table"><thead><tr><th>Score damals</th><th class="num">Ø 30 T</th><th class="num">im Plus</th><th class="num">Ø 90 T</th><th class="num">im Plus</th></tr></thead>
+      <tbody>${tRows}</tbody></table></div>
+      ${tv ? `<p class="gp-verdict">${tv}</p>` : ''}`;
+  }
+  // every coin
+  let list = co.rows.map(([id, sc, ret]) => ({ id, sc, ret, c: S.byId[id] })).filter((x) => GP.band === 'all' || bandOf(x.sc) === GP.band);
+  list.sort(GP.sort === 'ret' ? (a, b) => b.ret - a.ret : GP.sort === 'retAsc' ? (a, b) => a.ret - b.ret : (a, b) => b.sc - a.sc || b.ret - a.ret);
+  const coinRows = list.slice(0, GP.shown).map((x) => `<tr data-id="${esc(x.id)}"><td class="gp-coin">${x.c ? logo(x.c) : ''}<span>${esc(x.c ? x.c.n : x.id)}</span></td>
+      <td class="num">${scorePill(x.sc)}</td><td class="num">${x.c ? scorePill(x.c.score) : '–'}</td><td class="num">${pct(x.ret, 1)}</td></tr>`).join('');
+  box.innerHTML = `
+    <p class="muted">Signale zeigen nur die Coins mit gutem Score. Hier stehen <b>alle Coins</b>: einsortiert nach dem Score, den sie damals hatten,
+      und wie sie sich seitdem entwickelt haben (bis zum letzten Tagesschluss). So sieht man, ob gute Scores wirklich besser laufen – oder ob schlechte genauso Plus gebracht hätten.</p>
+    <div class="gp-chips" role="tablist" aria-label="Startzeitpunkt">${d.cohorts.map((x) => `<button class="chip" type="button" data-gp-h="${x.h}" aria-pressed="${x.h === co.h}">vor ${GP_H[x.h] || x.h + ' T'}</button>`).join('')}</div>
+    <p class="gp-sub">Start ${dateFmt(co.d)} · ${co.all[0]} Coins · Bitcoin seitdem ${pct(co.btc, 1)}</p>
+    <div class="gp-scroll"><table class="gp-table"><thead><tr><th>Score damals</th><th class="num">Coins</th><th>Median</th><th class="num gp-avg">Ø</th><th class="num">im Plus</th></tr></thead>
+      <tbody>${rows}${line('Alle Coins', co.all, 'base')}</tbody></table></div>
+    ${verdict}
+    ${typ}
+    <details class="gp-all"><summary>Alle ${co.rows.length} Coins einzeln</summary>
+      <div class="gp-tools">
+        <div class="gp-chips">${[['all', 'Alle']].concat(bands.map(([k, , n]) => [k, n])).map(([k, n]) => `<button class="chip" type="button" data-gp-band="${k}" aria-pressed="${GP.band === k}">${n}</button>`).join('')}</div>
+        <select id="gpSort" aria-label="Sortierung"><option value="score"${GP.sort === 'score' ? ' selected' : ''}>Score damals</option>
+          <option value="ret"${GP.sort === 'ret' ? ' selected' : ''}>Beste Entwicklung</option><option value="retAsc"${GP.sort === 'retAsc' ? ' selected' : ''}>Schlechteste Entwicklung</option></select>
+      </div>
+      <div class="gp-scroll"><table class="gp-table gp-coins"><thead><tr><th>Coin</th><th class="num">Score damals</th><th class="num">heute</th><th class="num">seitdem</th></tr></thead>
+        <tbody>${coinRows}</tbody></table></div>
+      ${list.length > GP.shown ? `<button class="btn more" type="button" data-gp-more data-gp-band="${GP.band}">Alle ${list.length} anzeigen</button>` : ''}
+    </details>
+    <p class="muted gp-note">Nur Coins mit Binance-Kursen (${d.coins || '–'}); Coins, die heute nicht mehr unter den Top 250 sind, fehlen. Ohne Gebühren.</p>`;
+  const all = box.querySelector('.gp-all');
+  if (GP.allOpen) all.open = true;
+  all.addEventListener('toggle', () => { GP.allOpen = all.open; });
 }
 
 /* ---------------------------------------------------------------- detail */
 
-const DETAIL = { id: null };
+const DETAIL = { id: null, open: new Set() };
 const RANGES = [
   ['1d', '1 T', '5m', 288, 1], ['7d', '7 T', '1h', 168, 7], ['1m', '1 M', '4h', 180, 30],
   ['3m', '3 M', '1d', 90, 90], ['1y', '1 J', '1d', 365, 365], ['max', 'Max', '1w', 1000, 'max'],
@@ -970,7 +1295,7 @@ function reasonsHtml(c) {
   const rs = reasons(c);
   const plus = rs.filter((r) => r[0] > 0).length, minus = rs.filter((r) => r[0] < 0).length;
   const verdict = plus >= minus + 2 ? ['überwiegend positiv', 'up'] : minus >= plus + 2 ? ['überwiegend negativ', 'down'] : ['gemischt', ''];
-  return `<section class="card"><h3>Einordnung <span class="cr-verdict ${verdict[1]}">${verdict[0]}</span></h3>
+  return `<section class="card full"><h3>Einordnung <span class="cr-verdict ${verdict[1]}">${verdict[0]}</span></h3>
     <ul class="reasons">${rs.map(([s, t]) => `<li class="${s > 0 ? 'r-plus' : s < 0 ? 'r-minus' : 'r-info'}">${t}</li>`).join('') || '<li class="r-info">Noch keine Kennzahlen.</li>'}</ul>
     <p class="muted cr-note">Regeln aus Trend, RSI, Momentum, Stärke gegenüber Bitcoin, Allzeithoch, Schwankung und Angebot – keine Prognose.</p>
   </section>`;
@@ -1022,10 +1347,19 @@ function renderDetailLive() {
     trendBadge(c.trendL),
     isNum(c.rsiL) ? `<span class="tag">RSI ${NF[0].format(c.rsiL)}${c.rsiL < 30 ? ' · überverkauft' : c.rsiL > 70 ? ' · überkauft' : ''}</span>` : '',
     isNum(c.mom) ? `<span class="tag">Momentum ${c.mom}/100</span>` : '',
+    ...activeSignals(c.id).map((e) => {
+      const ret = isNum(c.px) && e.p0 ? c.px / e.p0 - 1 : null;
+      return `<span class="tag tag-sig" title="Im Signal-Tracking seit ${shortDate(e.d0)}">Signal ${esc(sigKindName(e.k))} seit ${shortDate(e.d0)}${isNum(ret) ? ` (${pct(ret, 1, true, false)})` : ''}</span>`;
+    }),
   ].join('');
   // stats only re-render when not interacting with them
   const grid = $('#dGrid');
-  if (!grid.matches(':hover')) grid.innerHTML = reasonsHtml(c) + historyTestHtml(c) + detailStatsHtml(c);
+  if (!grid.matches(':hover')) {
+    grid.innerHTML = reasonsHtml(c) + historyTestHtml(c)
+      + `<details class="card full d-fold" data-fold="stats"${DETAIL.open.has('stats') ? ' open' : ''}>
+        <summary><h3>Alle Kennzahlen</h3><small class="muted">Kursentwicklung, Technik, Markt</small></summary>
+        <div class="cr-dgrid d-sub">${detailStatsHtml(c)}</div></details>`;
+  }
   if (CHART.id === c.id && !CHART.hover) renderChart();
 }
 
@@ -1035,8 +1369,28 @@ function closeDetail() {
 }
 
 function openFromHash() {
+  const mode = location.hash.match(/^#m=(sig|ana)/);
+  if (mode) setMode(mode[1] === 'sig' ? 'signals' : 'analysis', { fromHash: true });
+  else if (!location.hash && MODE !== 'overview') setMode('overview', { fromHash: true });
   const m = location.hash.match(/^#c=([^&]+)/);
   if (m && S.byId[decodeURIComponent(m[1])]) openDetail(decodeURIComponent(m[1]));
+}
+
+/* ---------------------------------------------------------------- tabs */
+
+let MODE = 'overview';
+const MODE_HASH = { overview: '', signals: '#m=sig', analysis: '#m=ana' };
+function setMode(mode, { fromHash = false } = {}) {
+  const prev = MODE;
+  MODE = MODE_HASH[mode] !== undefined ? mode : 'overview';
+  $('#overviewView').hidden = MODE !== 'overview';
+  $('#signalsView').hidden = MODE !== 'signals';
+  $('#analysisView').hidden = MODE !== 'analysis';
+  document.querySelectorAll('#modes [data-mode]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === MODE)));
+  if (MODE === 'signals') renderSignals();
+  if (MODE === 'analysis') { renderMarketMore(); renderEvidence(); }
+  if (!fromHash) history.replaceState(null, '', MODE_HASH[MODE] || location.pathname + location.search);
+  if (prev !== MODE) window.scrollTo({ top: 0 });
 }
 
 /* ---------------------------------------------------------------- chart */
@@ -1342,6 +1696,18 @@ function bindUi() {
     renderList();
   });
   $('#more').addEventListener('click', () => { UI.shown += 50; renderList(); });
+  $('#modes').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (b) setMode(b.dataset.mode);
+  });
+  // folded detail sections keep their state across live updates
+  document.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (!(d instanceof HTMLDetailsElement)) return;
+    if (d.dataset.fold) { if (d.open) DETAIL.open.add(d.dataset.fold); else DETAIL.open.delete(d.dataset.fold); }
+    if (d.id === 'gp' && d.open) renderGp();
+  }, true);
+  bindSignals();
   $('#curToggle').addEventListener('click', () => {
     UI.cur = UI.cur === 'EUR' ? 'USD' : 'EUR';
     saveUi();
@@ -1361,11 +1727,11 @@ function bindUi() {
       if (c) loadChart(c);
       return;
     }
-    const row = e.target.closest('.cr-row[data-id], .cr-card[data-id]');
-    if (row) openDetail(row.dataset.id);
+    const row = e.target.closest('.cr-row[data-id], .cr-card[data-id], .gp-coins tr[data-id]');
+    if (row && S.byId[row.dataset.id]) openDetail(row.dataset.id);
   });
   document.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cr-row[data-id], .cr-card[data-id]')) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cr-row[data-id], .cr-card[data-id], .sg-item[data-id]')) {
       e.preventDefault();
       openDetail(e.target.dataset.id);
     }
@@ -1375,7 +1741,7 @@ function bindUi() {
   dlg.addEventListener('close', () => {
     DETAIL.id = null;
     CHART.id = null;
-    if (location.hash.startsWith('#c=')) history.replaceState(null, '', location.pathname + location.search);
+    if (location.hash.startsWith('#c=')) history.replaceState(null, '', MODE_HASH[MODE] || location.pathname + location.search);
   });
   window.addEventListener('hashchange', openFromHash);
   let rt;

@@ -73,7 +73,7 @@ jobs:
           fi
           # dazu ein tägliches Archiv (Score, Säulen, Kurs, Kennzahlen) für spätere Auswertungen
           python -m stockratio.signals --stocks site/data/stocks.json --state signals/signals.json \
-            --out site/data/signals.json --archive signals/archive
+            --out site/data/signals.json --archive signals/archive --cohorts site/data/cohorts.json
           git -C signals add -A
           tree=$(git -C signals write-tree)
           commit=$(git -C signals -c user.name="github-actions[bot]" -c user.email="41898299+github-actions[bot]@users.noreply.github.com" \

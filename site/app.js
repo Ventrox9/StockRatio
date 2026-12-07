@@ -1466,6 +1466,99 @@ function bindSignals() {
   });
 }
 
+/* ---------------------------------------------------------------- cross-check ("Gegenprobe") */
+// data/cohorts.json (stockratio/signals.py, from the daily score archive): *all* stocks grouped by the score they
+// had on an earlier day and their return since then – do good scores really beat bad ones?
+const GP = { data: null, loading: null, d: null, band: 'all', sort: 'score', shown: 40, allOpen: false };
+
+async function renderGp() {
+  const box = $('#gpBody');
+  if (!GP.data) {
+    if (!GP.loading) {
+      GP.loading = fetch('data/cohorts.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        .then((d) => { GP.data = d || { cohorts: [] }; });
+    }
+    await GP.loading;
+  }
+  const d = GP.data;
+  if (!d.cohorts || !d.cohorts.length) {
+    const start = d.start ? shortDate(d.start) : null;
+    box.innerHTML = `<p class="muted">Seit ${start ? `dem <b>${start}</b>` : 'Kurzem'} wird jeden Tag der Score aller Aktien archiviert.
+      Sobald ein Archivtag mindestens einen Tag alt ist, steht hier, wie sich <b>alle Aktien</b> seitdem entwickelt haben – einsortiert nach
+      ihrem damaligen Score. Je länger das Archiv läuft, desto aussagekräftiger wird der Vergleich (7, 30, 90, 180 Tage und 1 Jahr).</p>`;
+    return;
+  }
+  const bands = d.bands;
+  const co = d.cohorts.find((x) => x.d === GP.d) || d.cohorts[d.cohorts.length > 1 ? 1 : 0];
+  GP.d = co.d;
+  const bandOf = (v) => (bands.find(([, lo]) => v >= lo) || bands[bands.length - 1]);
+  const meds = bands.map(([k]) => co.bands[k]).filter((b) => b && b[0] >= 3 && isNum(b[2]));
+  const maxAbs = Math.max(0.005, ...meds.map((b) => Math.abs(b[2])));
+  const bar = (v) => (isNum(v) ? `<i class="gp-bar ${v >= 0 ? 'pos' : 'neg'}" style="--w:${Math.max(2, (Math.abs(v) / maxAbs) * 100)}%"></i>` : '');
+  const line = (label, b, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="num">${b[0]}</td>
+      <td><div class="gp-med">${bar(b[2])}<span>${pct(b[2], 1, true, true)}</span></div></td><td class="num gp-avg">${pct(b[1], 1, true, true)}</td>
+      <td class="num">${isNum(b[3]) ? NF[0].format(b[3] * 100) + ' %' : '–'}</td></tr>`;
+  const pill = (name) => `<span class="gp-band lv-${esc(name)}">${esc(name)}</span>`;
+  const rows = bands.filter(([k]) => co.bands[k] && co.bands[k][0]).map(([k, lo, name], i) =>
+    line(`${pill(name)} <small class="muted gp-lo">${i === bands.length - 1 ? `< ${bands[i - 1][1]}` : `≥ ${lo}`}</small>`, co.bands[k])).join('');
+  const ranked = bands.filter(([k]) => co.bands[k] && co.bands[k][0] >= 3).map(([k, , name]) => [k, co.bands[k][2], name]).sort((a, b) => b[1] - a[1] || (b[0] === 'strong') - (a[0] === 'strong'));
+  // a tie within 0.2 points counts for the buy candidates
+  const sIdx = ranked.findIndex((r) => r[0] === 'strong');
+  if (sIdx > 0 && ranked[0][1] - ranked[sIdx][1] < 0.002) ranked.unshift(ranked.splice(sIdx, 1)[0]);
+  let verdict = '';
+  if (ranked.length >= 2) {
+    const [best, , bestName] = ranked[0];
+    const spread = ranked[0][1] - ranked[ranked.length - 1][1];
+    if (spread < 0.01) verdict = '<p class="gp-verdict mid"><b>Kaum Unterschied:</b> Alle Score-Gruppen lagen seitdem fast gleichauf.</p>';
+    else if (best === 'strong') verdict = '<p class="gp-verdict ok">Diesmal lagen die <b>Kaufkandidaten</b> vorn.</p>';
+    else if (best === 'avoid' || best === 'neg') verdict = `<p class="gp-verdict no">Widerspruch: Ausgerechnet Aktien mit <b>schlechtem Score (${esc(bestName)})</b> haben sich seitdem am besten entwickelt.</p>`;
+    else verdict = `<p class="gp-verdict mid">Am besten lief die Gruppe <b>${esc(bestName)}</b> – nicht die Kaufkandidaten.</p>`;
+  }
+  const short = co.age < 30;
+  let list = co.rows.map(([sym, sc, ret]) => ({ sym, sc, ret, s: BYSYM[sym] })).filter((x) => GP.band === 'all' || bandOf(x.sc)[0] === GP.band);
+  list.sort(GP.sort === 'ret' ? (a, b) => b.ret - a.ret : GP.sort === 'retAsc' ? (a, b) => a.ret - b.ret : (a, b) => b.sc - a.sc || b.ret - a.ret);
+  const scoreNow = (s) => (s && isNum(s.score) ? `<span class="pill lv-${esc(s.label)}"><span class="score-num">${NF[0].format(s.score)}</span></span>` : '–');
+  const stockRows = list.slice(0, GP.shown).map((x) => `<tr data-sym="${esc(x.sym)}"><td class="gp-coin">${x.s ? logoHtml(x.s) : ''}<span>${esc(x.s ? x.s.n : x.sym)}</span></td>
+      <td class="num"><span class="pill lv-${esc(bandOf(x.sc)[2])}"><span class="score-num">${x.sc}</span></span></td><td class="num">${scoreNow(x.s)}</td><td class="num">${pct(x.ret, 1, true, true)}</td></tr>`).join('');
+  const label = (x) => (x.first ? `seit Start ${shortDate(x.d)}` : x.age >= 360 ? 'vor 1 Jahr' : x.age >= 175 ? 'vor 6 Monaten' : x.age >= 85 ? 'vor 3 Monaten' : x.age >= 28 ? 'vor 1 Monat' : x.age >= 7 ? 'vor 1 Woche' : `vor ${x.age} T`);
+  box.innerHTML = `
+    <p class="muted">Signale zeigen nur Aktien mit gutem Score. Hier stehen <b>alle Aktien</b>: einsortiert nach dem Score, den sie an einem früheren Tag
+      hatten, und wie sich der Kurs seitdem entwickelt hat (in Heimatwährung, ohne Dividenden). So sieht man, ob gute Scores wirklich besser laufen – oder ob schlechte genauso Plus gebracht hätten.</p>
+    <div class="gp-chips" role="tablist" aria-label="Startzeitpunkt">${d.cohorts.map((x) => `<button class="chip" type="button" data-gp-d="${x.d}" aria-pressed="${x.d === co.d}">${label(x)}</button>`).join('')}</div>
+    <p class="gp-sub">Start ${shortDate(co.d)} (vor ${co.age} Tag${co.age === 1 ? '' : 'en'}) · ${co.all[0]} Aktien · S&amp;P 500 seitdem ${pct(co.sp, 1, true, true)}</p>
+    <div class="gp-scroll"><table class="gp-table"><thead><tr><th>Score damals</th><th class="num">Aktien</th><th>Median</th><th class="num gp-avg">Ø</th><th class="num">im Plus</th></tr></thead>
+      <tbody>${rows}${line('Alle Aktien', co.all, 'base')}</tbody></table></div>
+    ${verdict}
+    ${short ? '<p class="muted">⚠ Nach wenigen Tagen ist das fast nur Zufall – aussagekräftig wird der Vergleich ab etwa 1–3 Monaten.</p>' : ''}
+    <details class="gp-all"${GP.allOpen ? ' open' : ''}><summary>Alle ${co.rows.length} Aktien einzeln</summary>
+      <div class="gp-tools">
+        <div class="gp-chips">${[['all', 'Alle']].concat(bands.map(([k, , n]) => [k, n])).map(([k, n]) => `<button class="chip" type="button" data-gp-band="${k}" aria-pressed="${GP.band === k}">${esc(n)}</button>`).join('')}</div>
+        <select id="gpSort" aria-label="Sortierung"><option value="score"${GP.sort === 'score' ? ' selected' : ''}>Score damals</option>
+          <option value="ret"${GP.sort === 'ret' ? ' selected' : ''}>Beste Entwicklung</option><option value="retAsc"${GP.sort === 'retAsc' ? ' selected' : ''}>Schlechteste Entwicklung</option></select>
+      </div>
+      <div class="gp-scroll"><table class="gp-table gp-coins"><thead><tr><th>Aktie</th><th class="num">Score damals</th><th class="num">heute</th><th class="num">seitdem</th></tr></thead>
+        <tbody>${stockRows}</tbody></table></div>
+      ${list.length > GP.shown ? `<button class="btn more" type="button" data-gp-more>Alle ${list.length} anzeigen</button>` : ''}
+    </details>
+    <p class="muted gp-note">Grundlage ist das tägliche Score-Archiv seit ${shortDate(d.start)}. Ändert eine Aktie die Währung oder fehlen Kurse, wird sie weggelassen.</p>`;
+  box.querySelector('.gp-all').addEventListener('toggle', (e) => { GP.allOpen = e.target.open; });
+}
+
+function bindGp() {
+  $('#gp').addEventListener('toggle', () => { if ($('#gp').open) renderGp(); });
+  $('#gpBody').addEventListener('click', (e) => {
+    const row = e.target.closest('tr[data-sym]');
+    if (row && BYSYM[row.dataset.sym]) { openDetail(row.dataset.sym); return; }
+    const b = e.target.closest('[data-gp-d], [data-gp-band], [data-gp-more]');
+    if (!b) return;
+    if (b.dataset.gpD) { GP.d = b.dataset.gpD; GP.shown = 40; }
+    if (b.dataset.gpBand) { GP.band = b.dataset.gpBand; GP.shown = 40; }
+    if (b.hasAttribute('data-gp-more')) GP.shown += 5000;
+    renderGp();
+  });
+  $('#gpBody').addEventListener('change', (e) => { if (e.target.id === 'gpSort') { GP.sort = e.target.value; renderGp(); } });
+}
+
 /* ---------------------------------------------------------------- export */
 
 function exportCsv() {
@@ -3220,6 +3313,7 @@ async function init() {
   bindTheme();
   bindChart();
   bindSignals();
+  bindGp();
   registerServiceWorker();
   if (!isMobile() && (store.get('stockratio.filtersOpen', false) || Object.keys(state.f).some((k) => state.f[k] !== DEFAULT_FILTERS[k]))) {
     $('#filters').hidden = false;

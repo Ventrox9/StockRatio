@@ -4,3 +4,4 @@ __pycache__/
 site/data/stocks.json
 site/data/signals.json
 site/crypto/data/
+site/data/cohorts.json

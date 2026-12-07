@@ -31,8 +31,29 @@ jobs:
       - name: Abhängigkeiten installieren
         run: pip install -r requirements.txt
 
-      - name: Kennzahlen berechnen
-        run: python -m stockratio.crypto --out crypto-data/coins.json
+      - name: Signal-Verlauf holen (Branch crypto-signals)
+        id: sig
+        run: |
+          set +e; git ls-remote --exit-code --heads origin crypto-signals >/dev/null; rc=$?; set -e
+          if [ "$rc" -eq 0 ]; then
+            git fetch --depth=1 origin crypto-signals
+            git worktree add --detach crypto-signals FETCH_HEAD
+            echo "parent=-p $(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" -eq 2 ]; then
+            # erster Lauf: die letzten 90 Tage werden aus den Tageskursen rekonstruiert
+            git worktree add --detach crypto-signals HEAD
+            git -C crypto-signals rm -rq .
+            echo "parent=" >> "$GITHUB_OUTPUT"
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Branch crypto-signals nicht erreichbar – Signale werden diesmal nicht fortgeschrieben"
+          fi
+
+      - name: Kennzahlen berechnen (+ Signal-Tracking und Gegenprobe)
+        run: |
+          python -m stockratio.crypto --out crypto-data/coins.json \
+            ${{ steps.sig.outputs.ok == '1' && '--signals crypto-signals' || '' }}
 
       - name: Veröffentlichen (Branch crypto-data, nur ein Commit)
         run: |
@@ -42,3 +63,18 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898299+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "Krypto $(date -u +'%Y-%m-%d %H:%M') UTC"
           git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/crypto-data
+
+      - name: Signal-Verlauf sichern (Branch crypto-signals, ein Commit pro neuem Tag)
+        if: steps.sig.outputs.ok == '1'
+        continue-on-error: true
+        run: |
+          cd crypto-signals
+          git add -A
+          if [ -n "${{ steps.sig.outputs.parent }}" ] && git diff --cached --quiet; then
+            echo "kein neuer Tag – nichts zu sichern"; exit 0
+          fi
+          [ -f signals.json ] || { echo "keine Signal-Daten"; exit 0; }
+          tree=$(git write-tree)
+          commit=$(git -c user.name="github-actions[bot]" -c user.email="41898299+github-actions[bot]@users.noreply.github.com" \
+            commit-tree "$tree" ${{ steps.sig.outputs.parent }} -m "Krypto-Signale $(date -u +'%Y-%m-%d %H:%M') UTC")
+          git push -q origin "$commit:refs/heads/crypto-signals"
