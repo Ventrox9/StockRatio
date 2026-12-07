@@ -157,3 +157,4 @@
   .d-inner { padding: 16px; }
 }
 .crypto-app .brand svg path { stroke-width: 2.2; }
+.cr-core > .empty { grid-column: 1 / -1; }

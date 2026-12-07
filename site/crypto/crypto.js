@@ -157,8 +157,18 @@ function momBadge(v) {
 
 /* ---------------------------------------------------------------- data loading */
 
+// without coins.json: recognise stablecoins and wrapped tokens from name/symbol and price behaviour
+function guessFlag(c) {
+  const name = (c.n || '').toLowerCase();
+  if (/wrapped|bridged|staked |liquid staking/.test(name)) return 'wrapped';
+  const calm = [c.c24, c.c7, c.c30].every((v) => !isNum(v) || Math.abs(v) < 3);
+  if (calm && (/usd|eur|dai|xau|gold|paxg/i.test(c.sym || '') || /usd|dollar|euro|gold/.test(name))) return 'stable';
+  return null;
+}
 function mapMarket(m) {
+  const spark = ((m.sparkline_in_7d || {}).price || []).filter((_, i) => i % 4 === 0);
   return {
+    spark: spark.length ? spark : undefined,
     id: m.id, sym: (m.symbol || '').toUpperCase(), n: m.name, img: m.image, rank: m.market_cap_rank,
     px: m.current_price, mcap: m.market_cap, fdv: m.fully_diluted_valuation, vol: m.total_volume,
     circ: m.circulating_supply, supply: m.total_supply, max: m.max_supply, ath: m.ath,
@@ -169,8 +179,8 @@ function mapMarket(m) {
     c1y: m.price_change_percentage_1y_in_currency,
   };
 }
-const MARKETS_URL = (page = 1) => `${CG}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${page}`
-  + '&sparkline=false&price_change_percentage=1h,24h,7d,30d,1y';
+const MARKETS_URL = (spark = false) => `${CG}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1`
+  + `&sparkline=${spark}&price_change_percentage=1h,24h,7d,30d,1y`;
 
 async function loadMetrics() {
   const { owner, repo } = repoInfo();
@@ -189,7 +199,10 @@ async function init() {
   bindTheme();
   bindUi();
   renderAll();
-  const [metrics, markets] = await Promise.allSettled([loadMetrics(), getJson(MARKETS_URL())]);
+  const metricsP = loadMetrics();
+  // sparklines from CoinGecko only when the 2-hourly metrics are missing
+  const [metrics, markets] = await Promise.allSettled([metricsP,
+    metricsP.then((d) => getJson(MARKETS_URL(!d)))]);
   const data = metrics.status === 'fulfilled' ? metrics.value : null;
   if (data) {
     S.coins = data.coins;
@@ -202,12 +215,19 @@ async function init() {
     mergeMarkets(markets.value, !data);
     S.cgT = Date.now();
   }
-  if (!S.coins.length) S.error = 'Kursdaten konnten gerade nicht geladen werden – bitte später erneut versuchen.';
+  if (!S.coins.length) {
+    // CoinGecko limit reached and no coins.json: at least the big four from Binance
+    S.coins = CORE_FALLBACK.map(([id, sym, n]) => ({ id, sym, n, src: `${sym}USDT` }));
+    S.limited = true;
+    setTimeout(refreshMarkets, 30000);
+  }
   S.byId = Object.fromEntries(S.coins.map((c) => [c.id, c]));
   S.coins.forEach(derive);
   renderAll();
   openFromHash();
+  await discoverPairs();
   refreshBinance();
+  if (!S.metaT) localMetrics(S.core.map((id) => S.byId[id]).filter(Boolean));
   loadGlobal();
   loadFng();
   setInterval(() => { if (!document.hidden) refreshBinance(); }, 15000);
@@ -243,7 +263,10 @@ function applyMetrics(data) {
 // CoinGecko markets: fresh market data for every coin; without coins.json it is the only source
 function mergeMarkets(list, createAll) {
   if (createAll) {
-    S.coins = list.map(mapMarket);
+    S.coins = list.map(mapMarket).map((c) => {
+      const flag = guessFlag(c);
+      return flag ? { ...c, flag } : c;
+    });
     return;
   }
   const byId = Object.fromEntries(S.coins.map((c) => [c.id, c]));
@@ -263,11 +286,65 @@ function mergeMarkets(list, createAll) {
   }
 }
 
+// coins.json missing (workflow not run yet): same indicators as stockratio/crypto.py, computed in the browser
+// from Binance daily candles – only for the big coins to stay within the rate limits
+async function localMetrics(coins) {
+  await Promise.all(coins.filter(pairOf).map(async (c) => {
+    try {
+      const rows = await getJson(`${BN}/klines?symbol=${pairOf(c)}&interval=1d&limit=1000`);
+      const closes = rows.slice(0, -1).map((r) => +r[4]); // completed days only
+      const n = closes.length;
+      if (n < 30) return;
+      const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+      if (n >= 50) c.ma50 = avg(closes.slice(-50));
+      if (n >= 200) c.ma200 = avg(closes.slice(-200));
+      let g = 0, l = 0;
+      for (let i = 1; i <= 14; i++) { const d = closes[i] - closes[i - 1]; g += Math.max(d, 0) / 14; l += Math.max(-d, 0) / 14; }
+      for (let i = 15; i < n; i++) { const d = closes[i] - closes[i - 1]; g = (g * 13 + Math.max(d, 0)) / 14; l = (l * 13 + Math.max(-d, 0)) / 14; }
+      c.rsiS = { g, l, c: closes[n - 1], n: 14 };
+      const ret = (d) => (n > d ? (c.px || closes[n - 1]) / closes[n - 1 - d] - 1 : undefined);
+      c.r30 = ret(30); c.r90 = ret(90); c.r180 = ret(180);
+      const lr = closes.slice(-31).map((v, i, a) => (i ? Math.log(v / a[i - 1]) : null)).slice(1);
+      const m = avg(lr);
+      c.vol30 = Math.sqrt(lr.reduce((x, v) => x + (v - m) ** 2, 0) / (lr.length - 1)) * Math.sqrt(365);
+      const year = closes.slice(-365);
+      c.hi1y = Math.max(...year); c.lo1y = Math.min(...year);
+      c.days = n;
+      // Binance-only mode: performance and all-time high from the same candles
+      const pctRet = (d) => (isNum(ret(d)) ? ret(d) * 100 : undefined);
+      if (!isNum(c.c7)) c.c7 = pctRet(7);
+      if (!isNum(c.c30)) c.c30 = pctRet(30);
+      if (!isNum(c.c1y)) c.c1y = pctRet(365);
+      if (!isNum(c.ath)) c.ath = Math.max(...rows.map((r) => +r[2]));
+      if (!c.spark) c.spark = closes.slice(-7);
+      derive(c);
+    } catch { /* stays without indicators */ }
+  }));
+  const btc = S.byId.bitcoin;
+  for (const c of coins) {
+    for (const d of [30, 90]) {
+      if (btc && isNum(c[`r${d}`]) && isNum(btc[`r${d}`])) c[`rb${d}`] = (1 + c[`r${d}`]) / (1 + btc[`r${d}`]) - 1;
+    }
+  }
+  renderAll(true);
+}
+
 async function refreshMarkets() {
   try {
-    const list = await getJson(MARKETS_URL());
+    const list = await getJson(MARKETS_URL(!S.metaT && !S.coins.some((c) => c.spark)));
     if (!Array.isArray(list)) return;
-    mergeMarkets(list, !S.coins.length);
+    const first = !S.coins.length || S.limited;
+    if (S.limited) { S.coins = []; S.limited = false; }
+    mergeMarkets(list, first);
+    if (first) { // nothing could be loaded at the start – set up like init()
+      S.error = null;
+      S.byId = Object.fromEntries(S.coins.map((c) => [c.id, c]));
+      S.coins.forEach(derive);
+      discoverPairs().then(() => {
+        refreshBinance();
+        if (!S.metaT) localMetrics(S.core.map((id) => S.byId[id]).filter(Boolean));
+      });
+    }
     if (!S.byId || !Object.keys(S.byId).length) S.byId = Object.fromEntries(S.coins.map((c) => [c.id, c]));
     S.cgT = Date.now();
     S.coins.forEach(derive);
@@ -275,7 +352,27 @@ async function refreshMarkets() {
   } catch { /* rate limit – next round */ }
 }
 
-const pairOf = (c) => (c.src && !c.src.startsWith('yahoo:') && /^[A-Z0-9]+USDT$/.test(c.src) ? c.src : null);
+const CORE_FALLBACK = [['bitcoin', 'BTC', 'Bitcoin', 1], ['ethereum', 'ETH', 'Ethereum'], ['solana', 'SOL', 'Solana'], ['ripple', 'XRP', 'XRP']];
+
+const pairOf = (c) => {
+  const p = c.src && !c.src.startsWith('yahoo:') ? c.src : c.pairG;
+  return p && /^[A-Z0-9]+USDT$/.test(p) ? p : null;
+};
+
+// coins without a known Binance pair (no coins.json yet, or new in the top 250): look the symbol up once
+async function discoverPairs() {
+  const todo = S.coins.filter((c) => !pairOf(c) && !(c.src || '').startsWith('yahoo:') && isNum(c.px) && /^[A-Z0-9]+$/.test(c.sym || ''));
+  if (!todo.length) return;
+  try {
+    const all = await getJson(`${BN}/ticker/price`, 15000);
+    const px = Object.fromEntries(all.map((t) => [t.symbol, +t.price]));
+    for (const c of todo) {
+      const p = px[`${c.sym}USDT`];
+      // same symbol, different coin? only accept a price close to CoinGecko's
+      if (p > 0 && Math.abs(p / c.px - 1) < 0.05) c.pairG = `${c.sym}USDT`;
+    }
+  } catch { /* CoinGecko prices only */ }
+}
 
 async function refreshBinance() {
   const coins = S.coins.filter(pairOf);
@@ -343,6 +440,7 @@ function renderMeta() {
   const parts = [];
   if (live) parts.push(`Kurse live · <b>${timeFmt(new Date(live))}</b>`);
   if (S.metaT) parts.push(`Kennzahlen ${new Date(S.metaT).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`);
+  if (S.limited) parts.push('CoinGecko gerade nicht erreichbar – nur die großen 4');
   const txt = parts.join(' · ') || (S.error ? 'Keine Daten' : 'Lade Kurse …');
   $('#meta').innerHTML = txt;
   $('#metaMob').innerHTML = live ? `Live · ${timeFmt(new Date(live))}` : txt;
